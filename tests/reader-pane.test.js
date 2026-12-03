@@ -98,6 +98,6 @@ test("pane: reader.js opens readers of the mod ank under the shared key, and mai
   assert.doesNotMatch(reader, /\[\s*"(claim|done|release|log|close|amend|check|reject)"/);
   const main = source("main.js");
   assert.match(main, /import \{ Reader \} from "\.\/reader\.js"/);
-  assert.match(main, /_props\?\.reader\) return void \(this\.reader = new Reader\(this, cx\)\)/);
+  assert.match(main, /props\(\)\?\.reader\) return void \(this\.reader = new Reader\(this, cx\)\)/);
   assert.match(main, /if \(this\.reader\) return this\.reader\.render\(theme\(\)\)/);
 });

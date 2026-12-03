@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command } from "herdr";
+import { theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
 import { IncompatibleContract, statusView, openTasksView, reviewView, graphView, contextView } from "./lib/adapters.js";
 import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS } from "./lib/repo.js";
@@ -32,7 +32,7 @@ const ADAPT = { open: openTasksView, review: reviewView, graph: graphView, conte
 export default class Ank extends View {
   init(_props, cx) {
     this.cx = cx;
-    if (_props?.reader) return void (this.reader = new Reader(this, cx)); // a reader pane (reader.js), not the panel
+    if (props()?.reader) return void (this.reader = new Reader(this, cx)); // a reader pane (reader.js), not the panel
     this.ank = ankProgram(home());
     this.cwd = undefined;
     this.folder = null; // the last focused folder inside the shown repo
