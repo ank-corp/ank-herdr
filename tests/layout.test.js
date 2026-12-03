@@ -31,6 +31,14 @@ function toggleBlock() {
   return tabsMain.slice(start, end);
 }
 
+// The tab icon block ank-tabs adds (ADR-2e3b): its marker comment and the one .when after it.
+function tabIconBlock() {
+  const start = tabsMain.indexOf("// ank-herdr: a tab whose lead pane is the ank mod");
+  assert.ok(start >= 0, "the tab icon block carries its ank-herdr marker");
+  const end = tabsMain.indexOf("\n", tabsMain.indexOf("\n", start) + 1);
+  return tabsMain.slice(start, end);
+}
+
 test("root row is the sidebar and work only: no right-hand ank column", () => {
   assert.equal(layout.id, "root");
   assert.equal(layout.type, "row");
@@ -99,10 +107,10 @@ test("ank-tabs is a clone of Herdr's tabs mod, its paths moved to its own folder
   }
 });
 
-test("its only change is the anchor toggle: one ank-herdr block, nothing else names ank", () => {
-  assert.equal(tabsMain.split("ank-herdr:").length - 1, 1, "one marked change");
-  const outside = tabsMain.replace(toggleBlock(), "").replaceAll("mods/ank-tabs/", "");
-  assert.doesNotMatch(outside, /\bank\b|anchor/, "no ank code outside the toggle");
+test("its only changes are the toggle and the tab icon: two ank-herdr blocks, nothing else names ank", () => {
+  assert.equal(tabsMain.split("ank-herdr:").length - 1, 2, "two marked changes");
+  const outside = tabsMain.replace(toggleBlock(), "").replace(tabIconBlock(), "").replaceAll("mods/ank-tabs/", "");
+  assert.doesNotMatch(outside, /\bank\b|anchor/, "no ank code outside the two blocks");
   assert.doesNotMatch(tabsMain, /ank-preview/, "nothing from the mockup's mod");
 });
 
@@ -117,6 +125,20 @@ test("the toggle is a 26 px icon-only anchor button that hides and shows the ank
   assert.match(block, /svg\("mods\/ank\/anchor\.svg"\)/);
   const children = block.match(/\.child\(/g) ?? [];
   assert.equal(children.length, 2, "the button and its icon: no label");
+  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b/, "theme colors only");
+});
+
+test("a tab led by the ank mod with no program icon carries the anchor, muted or foreground when active", () => {
+  const block = tabIconBlock();
+  const icon = tabsMain.indexOf(".when(Boolean(program?.icon)");
+  const name = tabsMain.indexOf(".child(div().max_w(170).truncate()");
+  const at = tabsMain.indexOf(block);
+  assert.ok(icon >= 0 && icon < at && at < name, "between the program icon and the tab's name");
+  const when = block.split("\n")[1].trim();
+  assert.match(when, /^\.when\(!program\?\.icon && lead\?\.mod === "ank", el => el\.child\(/, "only without a program icon, when the lead pane is the ank mod");
+  assert.match(when, /svg\("mods\/ank\/anchor\.svg"\)\.size\(14\)/, "the anchor at the program icon's size");
+  assert.match(when, /\.text_color\(c\.active \? t\.foreground : t\.muted\)/, "muted, foreground on the active tab");
+  assert.equal((when.match(/\.child\(/g) ?? []).length, 1, "the icon only");
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b/, "theme colors only");
 });
 
