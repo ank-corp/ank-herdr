@@ -28,7 +28,22 @@ test("status: empty corpus", () => {
     drift: 0,
     faults: 0,
     signals: 1,
+    unowed: 1,
+    owed: 0,
   });
+});
+
+test("status: owed signals are the signals minus those that owe nothing (fixture: 4 signals, 3 unowed)", () => {
+  const view = statusView(fixture("full/status.json"));
+  assert.equal(view.signals, 4);
+  assert.equal(view.unowed, 3);
+  assert.equal(view.owed, 1);
+});
+
+test("status: owed signals with no unowed count are all the signals, and never fall below zero", () => {
+  const status = (extra) => JSON.stringify({ contract: 1, branch: "main", default_branch: "main", signals: 5, ...extra });
+  assert.equal(statusView(status({})).owed, 5);
+  assert.equal(statusView(status({ unowed: 7 })).owed, 0);
 });
 
 test("status: another agent's claim is listed elsewhere", () => {

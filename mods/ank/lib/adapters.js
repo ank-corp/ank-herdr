@@ -32,11 +32,17 @@ function accept(stdout, verb) {
   return value;
 }
 
+// The object `ank <verb> --json` printed, for the views built in other files.
+export const parseContract = accept;
+
 const list = (v) => (Array.isArray(v) ? v : []);
 
-// `ank status --json`
+// `ank status --json`. `owed` is the signals that owe something: the signals
+// minus the unowed ones, which are not news for the panel's health pill.
 export function statusView(stdout) {
   const s = accept(stdout, "status");
+  const signals = s.signals ?? 0;
+  const unowed = s.unowed ?? 0;
   return {
     branch: s.branch ?? null,
     defaultBranch: s.default_branch ?? null,
@@ -47,7 +53,9 @@ export function statusView(stdout) {
     queue: s.queue ?? 0,
     drift: s.drift?.entities ?? 0,
     faults: s.faults ?? 0,
-    signals: s.signals ?? 0,
+    signals,
+    unowed,
+    owed: Math.max(0, signals - unowed),
   };
 }
 
