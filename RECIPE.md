@@ -54,6 +54,8 @@ and prompt dialogs, the tab bar's toggle buttons. Icons come from
     spinner. The title, the holder in `dim`, and a **terminal icon** when the
     agent working on it is found (tooltip "Go to <agent>"). Under it, the
     task's last log line in `muted` and its age ("12m", "3h", "2d").
+    A task whose claim lapsed stays here with its last holder, drawn dimmer,
+    tooltip "claim lapsed".
   - **Ready** (`dim`): open tasks ank judges claimable. Glyph: a ring in
     `idle`. On hover, a terminal icon, "Start an agent on it".
   - **Blocked** (`dim`), **folded by default**, a chevron at the right of its
@@ -170,7 +172,8 @@ Title and body:
   more. Recent and a search are read again after each reload while open.
 - **Groups.** Needs you is `ank review`'s proposed list. In progress is the
   claims of `ank status` (the reader's own and `elsewhere`), each with the
-  newest log entry of its `ank show`. Ready and Blocked split
+  newest log entry of its `ank show`, plus the lapsed claims, which only
+  `ank context` reports ("in_progress expired:<holder>"). Ready and Blocked split
   `ank find --status open` on what `ank context` at the root judges ready.
   Clicking the Blocked header folds and unfolds it.
 - **Go to agent.** On an In progress row, the terminal icon focuses the
