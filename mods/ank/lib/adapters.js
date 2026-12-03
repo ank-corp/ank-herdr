@@ -32,6 +32,9 @@ function accept(stdout, verb) {
   return value;
 }
 
+// The object `ank <verb> --json` printed, for the views built in other files.
+export const parseContract = accept;
+
 const list = (v) => (Array.isArray(v) ? v : []);
 
 // `ank status --json`. `owed` is the signals that owe something: the signals
