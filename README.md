@@ -73,7 +73,7 @@ herdr-app check mods/ank
 herdr-app check mods/ank-tabs
 ```
 
-`mods/ank-tabs/` is a copy of Herdr's tab bar (0.1.18) with the anchor toggle
+`mods/ank-tabs/` is a copy of Herdr's tab bar (0.1.18) with the Ank toggle
 added. It does not pick up later fixes to Herdr's tab bar until it is copied
 again.
 

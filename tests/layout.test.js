@@ -22,12 +22,14 @@ function walk(node, visit) {
   for (const child of node.children ?? []) walk(child, visit);
 }
 
-// The toggle block ank-tabs adds to Herdr's tabs mod, from its marker comment to the + button.
+// The toggle block ank-tabs adds to Herdr's tabs mod, from its marker comment to the window buttons.
 function toggleBlock() {
   const start = tabsMain.indexOf("// ank-herdr: the ank panel's toggle");
-  const end = tabsMain.indexOf('.child(button("tab-new"');
+  const end = tabsMain.indexOf(".when(w?.buttons");
+  const changes = tabsMain.indexOf('panelButton("changes"');
   assert.ok(start >= 0, "the toggle block carries its ank-herdr marker");
-  assert.ok(end > start, "the toggle sits left of the + button");
+  assert.ok(changes > 0 && start > changes, "the toggle sits after Files and Changes");
+  assert.ok(end > start, "and before the window buttons");
   return tabsMain.slice(start, end);
 }
 
@@ -114,17 +116,15 @@ test("its only changes are the toggle and the tab icon: two ank-herdr blocks, no
   assert.doesNotMatch(tabsMain, /ank-preview/, "nothing from the mockup's mod");
 });
 
-test("the toggle is a 26 px icon-only anchor button that hides and shows the ank block", () => {
+test("the toggle is a labeled anchor button, Ank, that hides and shows the ank block (ADR-08e70cd51653)", () => {
   const block = toggleBlock();
   assert.match(block, /find\(root, "ank"\)/, "drawn only when the layout has an ank block");
-  assert.match(block, /\.id\("panel-ank"\)\.size\(26\)/, "26 px square");
+  assert.match(block, /\.id\("panel-ank"\)\.h\(26\)\.px\(8\)\.gap\(5\)/, "sized as Files and Changes");
   assert.match(block, /const on = !find\(root, "ank"\)\.hidden/, "selected while the ank block shows");
   assert.match(block, /\.bg\(on \? t\.selected : t\.chrome\)/, "drawn selected as Files and Changes are");
   assert.match(block, /run\(on \? "layout\.hide" : "layout\.show", \{ id: "ank" \}\)/);
-  assert.match(block, /\.tooltip\(on \? "Hide ank" : "Show ank"\)/);
-  assert.match(block, /svg\("mods\/ank\/anchor\.svg"\)/);
-  const children = block.match(/\.child\(/g) ?? [];
-  assert.equal(children.length, 2, "the button and its icon: no label");
+  assert.match(block, /\.child\(svg\("mods\/ank\/anchor\.svg"\)\.size\(14\)\)\.child\("Ank"\)/, "the anchor, then the label");
+  assert.doesNotMatch(block, /\.tooltip\(/, "no hover text");
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b/, "theme colors only");
 });
 
