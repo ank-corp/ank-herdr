@@ -16,6 +16,7 @@ import { ago } from "./lib/reader.js";
 import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 import { Reader, openEntity } from "./reader.js";
+import { Review, Health } from "./dialogs.js";
 
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -45,7 +46,7 @@ export default class Ank extends View {
     if (props()?.reader) return void (this.reader = new Reader(this, cx));
     const p = props();
     if (p?.start) return this.initPicker(cx);
-    if (p?.dialog) return;
+    if (p?.dialog) return void (this.dialog = new (p.dialog === "review" ? Review : Health)(this, cx));
     this.ank = p?.ank ?? ankProgram(home());
     this.cwd = undefined;
     this.folder = null; // the last focused folder inside the shown repo
@@ -80,7 +81,7 @@ export default class Ank extends View {
     const p = props();
     if (this.reader) return this.reader.render(t);
     if (p?.start) return this.drawPicker(t);
-    if (p?.dialog) return this.drawDialog(t);
+    if (p?.dialog) return this.dialog.render(t);
     const cwd = this.target();
     if (cwd !== this.cwd) this.follow(cwd);
     return this.draw(t);
@@ -124,15 +125,6 @@ export default class Ank extends View {
         }
       })
       .child(div().flex_1().truncate().child(a.name ?? a.key))));
-  }
-
-  // The review and health dialogs are TASK-c198's; until they land, the overlay says what it is for.
-  drawDialog(t) {
-    const p = props();
-    const what = p.dialog === "review" ? (p.title ?? p.id ?? "") : "Corpus health";
-    return v_flex().size_full().p(14).gap(6).bg(t.popover).text_size(12.8)
-      .child(div().font_semibold().text_color(t.foreground).truncate().child(what))
-      .child(div().text_color(t.dim).child("This dialog is not drawn yet."));
   }
 
   openPicker(r) {
