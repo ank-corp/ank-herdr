@@ -17,6 +17,8 @@ import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } f
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
+import { Graph } from "./graph.js";
+import { graphTabName } from "./lib/graph.js";
 
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -42,8 +44,9 @@ const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => nul
 export default class Ank extends View {
   init(_props, cx) {
     this.cx = cx;
-    // One mod, several views, routed on props: a reader pane, the agent picker popup, a dialog, the panel.
+    // One mod, several views, routed on props: a reader pane, the graph tab, the agent picker popup, a dialog, the panel.
     if (props()?.reader) return void (this.reader = new Reader(this, cx));
+    if (props()?.graph) return void (this.graph = new Graph(this, cx));
     const p = props();
     if (p?.start) return this.initPicker(cx);
     if (p?.dialog) return void (this.dialog = new (p.dialog === "review" ? Review : Health)(this, cx));
@@ -80,6 +83,7 @@ export default class Ank extends View {
     const t = theme();
     const p = props();
     if (this.reader) return this.reader.render(t);
+    if (this.graph) return this.graph.render(t);
     if (p?.start) return this.drawPicker(t);
     if (p?.dialog) return this.dialog.render(t);
     const cwd = this.target();
@@ -345,6 +349,11 @@ export default class Ank extends View {
         .hover((s) => s.bg(t.hover)).tooltip("Corpus health")
         .on_click(() => this.openHealth(pill))
         .child(pill.label)))
+      // The graph opens as a tab of its own, left of Search.
+      .child(div().id("ank-graph-open").flex_none().p(3).rounded(5).cursor_pointer().text_color(t.dim)
+        .hover((el) => el.bg(t.hover).text_color(t.foreground)).tooltip("Graph of tasks and decisions")
+        .on_click(() => this.repo && command("tab.new", { name: graphTabName(this.repo.root), mod: MOD, props: { graph: true, root: this.repo.root, ank: this.ank } }))
+        .child(svg("mods/ank/graph.svg").size(14)))
       // Search and Recent draw here; their views land with TASK-1327.
       .child(this.iconButton(t, "ank-search", "search", false, "Search", () => {}))
       .child(this.iconButton(t, "ank-recent", "clock", false, "Recent activity", () => {}))
