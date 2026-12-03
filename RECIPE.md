@@ -250,10 +250,14 @@ Title and body:
 ## Built from
 
 - **Layout `layouts/ank.json`**: a file copy of Herdr's shipped
-  `layouts/main.json` (not `layout.clone`) with two changes: the `tabs` block
-  points at `ank-tabs`, and `work-body` gets a fourth child after `panel`:
+  `layouts/main.json` (not `layout.clone`) with three changes: the `tabs`
+  block points at `ank-tabs`, `work-body` gets a fourth child after `panel`:
   `{ "id": "ank", "type": "block", "size": { "px": 340 }, "min": 260,
-  "max": 640, "content": { "mod": "ank" } }`. No `theme`, `colors` or `font`.
+  "max": 640, "content": { "mod": "ank" } }`, and the root names its
+  picture for Herdr's layout settings: `"preview": "layouts/ank.svg"`, a
+  320x200 sketch in Catppuccin Mocha colors of the sidebar, the tab bar with
+  the anchor toggle, a terminal and the ank card with its anchor. No `theme`,
+  `colors` or `font`.
 - **Mod `mods/ank-tabs/`**: a clone of Herdr's `tabs` mod 0.1.18
   (`cloned_from` in `mod.json`, `mods/tabs/` paths rewritten to
   `mods/ank-tabs/`, its window-button SVGs copied). Two blocks marked

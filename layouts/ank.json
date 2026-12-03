@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "preview": "layouts/ank.svg",
   "type": "row",
   "titlebar": "none",
   "traffic_lights": [
