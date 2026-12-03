@@ -1,35 +1,84 @@
-# ank-herdr
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">
+<img src="docs/assets/header.svg" alt="ank, an arrow, then Herdr" width="320" height="88"></picture></p>
 
-A [Herdr](https://herdr.dev) desktop mod and layout for [ank](https://ank.dekrow.com), the stupid coordination tool.
+<h1 align="center">ank for Herdr</h1>
 
-![ank layout](preview.png)
+<p align="center"><strong>Your <a href="https://ank.dekrow.com">ank</a> tasks and decisions, beside your terminals.</strong><br>
+A <a href="https://herdr.dev">Herdr</a> layout with an ank card, a reader pane, a graph tab and notifications.</p>
 
-- `mods/ank/`: a panel showing the ank corpus of the repo the focused terminal is in (open and claimed tasks, ratification queue, `blocked_by` tree, constraints binding the focused folder), with actions to start an agent on a claimable task and to accept a proposed ADR or spec. When focus gives it no repo, or from `change` in its header, you pick one by hand: the ank repos under your open terminals, or any folder through the system picker. The repo shown is remembered across restarts.
-- `layouts/ank.json`: Herdr's `main` window with the ank panel on the right.
+<p align="center"><a href="https://herdr.dev/layouts"><img alt="Herdr layout" src="https://img.shields.io/badge/herdr-layout-8839ef"></a>
+<a href="https://github.com/haksolot/ank"><img alt="ank 0.9.5 or later" src="https://img.shields.io/badge/ank-%E2%89%A5%200.9.5-1f2328"></a>
+<img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platform-windows%20%7C%20macos%20%7C%20linux-lightgrey">
+<a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a></p>
 
-`RECIPE.md` is the brief to build it from scratch.
+<p align="center"><img src="preview.png" alt="The ank layout in Herdr: the sidebar, a terminal, and the ank card with Needs you, In progress, Ready and Blocked"></p>
+
+The **ank card** sits next to your panes. It follows the repo of the focused
+terminal and shows what needs you, what your agents are doing, and what is
+ready to start. Click any item to read it, review proposals in place, and get
+notified when an agent takes or finishes a task.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/graph-flow.png" alt="Flow view"><br><b>Flow</b>: decisions, then tasks in the order they unblock.</td>
+    <td width="50%"><img src="docs/screenshots/graph-board.png" alt="Board view"><br><b>Board</b>: every entity by state.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/graph-map.png" alt="Map view"><br><b>Map</b>: tasks, decisions and the files they cover.</td>
+    <td width="50%"><img src="docs/screenshots/reader-notification.png" alt="Reader pane and a notification"><br><b>Reader and notifications</b>: open any entity beside your terminals.</td>
+  </tr>
+</table>
 
 ## Install
 
-Ask an agent running in Herdr:
+In Herdr, ask your agent:
 
-> Add herdr.dev/layouts/ank-corp/ank-herdr
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/ank-corp/ank-herdr
+```
 
-Or copy the folders by hand into your Herdr home (`~/.config/herdr-app`, or `HERDR_APP_HOME`):
+<details>
+<summary>Or install by hand</summary>
 
-1. Copy `layouts/ank.json` to `layouts/` and `mods/ank/` to `mods/`. If either name is already taken, rename the new one (and the `mod` name in the layout) rather than overwrite.
-2. Run `herdr-app check ~/.config/herdr-app/mods/ank`.
-3. Switch to it: `herdr-app do layout.switch '{"name":"ank"}'`, or `ctrl-shift-l`. Your own layout stays as it was; deleting the two copies removes it.
+1. Copy `layouts/ank.json` and `layouts/ank.svg` into `~/.config/herdr-app/layouts/`,
+   and `mods/ank/` and `mods/ank-tabs/` into `~/.config/herdr-app/mods/`.
+   If a name is taken, rename the new copy instead of overwriting.
+2. Check both mods: `herdr-app check ~/.config/herdr-app/mods/ank`, then the same
+   for `mods/ank-tabs`.
+3. Pick **ank** in Herdr's layouts (`ctrl-shift-l`).
 
-To use only the panel in your own layout, copy `mods/ank/` and add a block with `"content": { "mod": "ank" }`.
+Your own layout is left as it was. Delete the copies to remove it.
 
-Requires [ank](https://ank.dekrow.com) (JSON contract 1, tested with 0.9.5) and `git` on the PATH Herdr sees.
+</details>
 
-## What the mod runs
+**Requires** [ank](https://ank.dekrow.com) 0.9.5 or later and `git` on your `PATH`.
+Works on Windows, macOS and Linux (tested on Windows 11).
 
-The mod runs programs on your machine with Herdr's `exec`:
+## What it runs
 
-- `ank` (`ank.cmd` on Windows): `ank status`, `find`, `review`, `graph` and `context`, all with `--json`, in the focused repo, whenever the focused folder or the repo's `.ank/` or `refs/ank` change. While the repo picker is open, `ank status --json` in each open terminal's folder, to list the ank repos there. Its only writing command is `ank accept <id>`, run when you click accept on the default branch. It never claims, logs or closes a task.
-- `git rev-parse --path-format=absolute --show-toplevel --git-common-dir`, to find the repo root and the folder holding `refs/ank`.
+The mod only runs `ank` and `git` on your machine, reads nothing else, and makes
+no network calls. It reads with `ank status`, `find`, `review`, `context`, `show`
+and `graph`, and writes only when you click **Accept** or **Reject**
+(`ank accept`, `ank reject`). It never claims or closes a task. **ank check** and
+the agents you start run in their own visible tabs.
 
-It watches the repo's `.ank/` and `refs/ank` folders for changes, reaches no network, and reads no files itself. It keeps the root of the repo it last showed in Herdr's `localStorage` for the mod, and shows it again at the next start. The start action opens a new Herdr tab running the agent you pick, whose first message asks it to claim the task.
+The full list, and how everything is built, is in [RECIPE.md](RECIPE.md).
+
+## Development
+
+```sh
+node --test tests/
+herdr-app check mods/ank
+herdr-app check mods/ank-tabs
+```
+
+`mods/ank-tabs/` is a copy of Herdr's tab bar (0.1.18) with the anchor toggle
+added. It does not pick up later fixes to Herdr's tab bar until it is copied
+again.
+
+## License
+
+[Apache 2.0](LICENSE). The Herdr icon in the header comes from
+[Herdr](https://github.com/herdrdev/herdr) (Apache 2.0); its attribution is kept
+in the SVG.

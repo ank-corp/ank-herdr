@@ -6,26 +6,20 @@ import { acceptGate, acceptCommand, acceptOutcome } from "../mods/ank/lib/accept
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
-test("gate: enabled on the default branch (status fixture: main, default main)", () => {
+test("gate: enabled once ank status is read (status fixture: main, default main)", () => {
   assert.deepEqual(acceptGate(statusView(fixture("full/status.json"))), { enabled: true, reason: null });
 });
 
-test("gate: disabled on another branch, saying where accept runs", () => {
-  assert.deepEqual(acceptGate({ branch: "feat", defaultBranch: "main" }), {
-    enabled: false,
-    reason: "on feat: accept runs on main",
-  });
+test("gate: enabled on a branch that is not the default one (ADR-c5e7: accept runs on any branch)", () => {
+  assert.deepEqual(acceptGate({ branch: "feat", defaultBranch: "main" }), { enabled: true, reason: null });
 });
 
-test("gate: disabled when ank knows no default branch, or no branch, or no status", () => {
-  assert.deepEqual(acceptGate({ branch: "main", defaultBranch: null }), {
-    enabled: false,
-    reason: "ank knows no default branch here",
-  });
-  assert.deepEqual(acceptGate({ branch: null, defaultBranch: "main" }), {
-    enabled: false,
-    reason: "no branch checked out: accept runs on main",
-  });
+test("gate: enabled when ank knows no default branch, or no branch is checked out", () => {
+  assert.deepEqual(acceptGate({ branch: "main", defaultBranch: null }), { enabled: true, reason: null });
+  assert.deepEqual(acceptGate({ branch: null, defaultBranch: "main" }), { enabled: true, reason: null });
+});
+
+test("gate: disabled until ank status is read", () => {
   assert.deepEqual(acceptGate(null), { enabled: false, reason: "ank status not read yet" });
 });
 

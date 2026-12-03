@@ -32,11 +32,17 @@ function accept(stdout, verb) {
   return value;
 }
 
+// The object `ank <verb> --json` printed, for the views built in other files.
+export const parseContract = accept;
+
 const list = (v) => (Array.isArray(v) ? v : []);
 
-// `ank status --json`
+// `ank status --json`. `owed` is the signals that owe something: the signals
+// minus the unowed ones, which are not news for the panel's health pill.
 export function statusView(stdout) {
   const s = accept(stdout, "status");
+  const signals = s.signals ?? 0;
+  const unowed = s.unowed ?? 0;
   return {
     branch: s.branch ?? null,
     defaultBranch: s.default_branch ?? null,
@@ -47,7 +53,9 @@ export function statusView(stdout) {
     queue: s.queue ?? 0,
     drift: s.drift?.entities ?? 0,
     faults: s.faults ?? 0,
-    signals: s.signals ?? 0,
+    signals,
+    unowed,
+    owed: Math.max(0, signals - unowed),
   };
 }
 
@@ -105,9 +113,12 @@ export function graphView(stdout) {
 }
 
 const CLAIMED = "claimed:";
+const LAPSED = /^in_progress expired:(.+)$/;
 
 // `ank context [<path>] --json`. A task's phase is claimed when someone holds
-// it, otherwise ready or blocked as ank judges it.
+// it, lapsed when ank still lists it in progress but the claim expired
+// ("in_progress expired:<last holder>"), otherwise ready or blocked as ank
+// judges it.
 export function contextView(stdout) {
   const c = accept(stdout, "context");
   return {
@@ -119,12 +130,13 @@ export function contextView(stdout) {
     proposed: list(c.proposed).map((p) => ({ id: p.id, short: p.short, title: p.title })),
     tasks: list(c.tasks).map((t) => {
       const state = typeof t.state === "string" ? t.state : "";
-      const holder = state.startsWith(CLAIMED) ? state.slice(CLAIMED.length) : null;
+      const lapsed = LAPSED.exec(state)?.[1] ?? null;
+      const holder = state.startsWith(CLAIMED) ? state.slice(CLAIMED.length) : lapsed;
       return {
         id: t.id,
         short: t.short,
         title: t.title,
-        phase: holder !== null ? "claimed" : t.ready ? "ready" : "blocked",
+        phase: lapsed !== null ? "lapsed" : holder !== null ? "claimed" : t.ready ? "ready" : "blocked",
         holder,
         unblocks: t.unblocks ?? 0,
       };

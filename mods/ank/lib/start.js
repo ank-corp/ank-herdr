@@ -1,5 +1,5 @@
 // Starting an agent on a claimable task. Pure: no herdr, gpui-kit or gpui-base
-// import (ADR-5872). The mod never claims (ADR-99bc): it opens a tab whose
+// import (ADR-5872). The mod never claims (ADR-c5e7): it opens a tab whose
 // first message asks the agent to run `ank claim` under its own identity.
 
 const TASK_ID = /^TASK-[0-9a-f]+$/;
