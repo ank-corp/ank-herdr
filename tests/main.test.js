@@ -36,7 +36,7 @@ test("main: overlays, picker and reader name the mod ank", () => {
   assert.match(code, /const MOD = "ank";/);
   for (const m of code.matchAll(/mod: ([^,}]+)/g)) assert.equal(m[1].trim(), "MOD");
   assert.match(code, /import \{[^}]*\bSHARED\b[^}]*\} from "\.\/lib\/panel\.js"/);
-  assert.match(code, /import\("\.\/reader\.js"\)/);
+  assert.match(code, /import \{[^}]*\bopenEntity\b[^}]*\} from "\.\/reader\.js"/);
 });
 
 test("main: the view dispatch routes on props before the panel", () => {
