@@ -5,7 +5,7 @@ slug: lib-view-models-for-the-redesigned-panel
 title: "lib: view models for the redesigned panel"
 created: 2026-12-03T10:50:37Z
 author: seanl@sean-laptop
-status: open
+status: done
 scope:
   - mods/ank/**
   - tests/**
@@ -15,6 +15,19 @@ done_criteria: |
 criteria_by: creator
 verify: [mod-check, unit]
 method: tdd
+proof:
+  - type: test
+    ref: local/04ccb4a9167a@61d2c09
+    tree: scope/5bd3fc2b2ad2
+    criteria: 241871d59266
+    verifier: mod-check@eb2d5a0db17e
+    via: verifier
+  - type: test
+    ref: local/cf8043ddfe87@61d2c09
+    tree: scope/5bd3fc2b2ad2
+    criteria: 241871d59266
+    verifier: unit@60f17394a545
+    via: verifier
 schema: 4
-version: 1
+version: 3
 ---
