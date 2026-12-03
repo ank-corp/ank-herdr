@@ -32,9 +32,11 @@ export class Graph {
     this.nodes = null;
     this.error = null;
     this.hovered = null;
-    this.selected = null;
+    // props().view and props().select open a view and a selection: no click
+    // reaches a mod from outside, so the shots of the three views need them.
+    this.selected = props()?.select ?? null;
     this.scope = null;
-    this.mode = readView() ?? "flow";
+    this.mode = storedView(props()?.view) ?? readView() ?? "flow";
     this.cams = Object.fromEntries(VIEWS.map(([k]) => [k, { x: 0, y: 0, z: 1 }]));
     this.size = {}; // unscaled content size per view, for Fit
     this.port = null; // the viewport's bounds, as the last pointer event saw them
