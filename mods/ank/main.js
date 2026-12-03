@@ -97,6 +97,11 @@ export default class Ank extends View {
     this.notifier = new Notifier({ cx, ank: this.ank, shown: () => this.repo });
   }
 
+  // The graph tab goes: its folder watches are cancelled (ADR-5468).
+  async close(_cx) {
+    this.graph?.close();
+  }
+
   // The folder to show: props.root pins a repo, else the focused terminal's (ADR-2df9).
   target() {
     return props()?.root ?? focusedCwd();

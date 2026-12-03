@@ -5,7 +5,7 @@
 // (ADR-5872).
 import { parseContract as accept } from "./adapters.js";
 import { readerView } from "./reader.js";
-import { repoName } from "./repo.js";
+import { repoName, resolveRepo } from "./repo.js";
 
 const list = (v) => (Array.isArray(v) ? v : []);
 
@@ -21,6 +21,14 @@ export const W = 228, H = 80, COL = 60, ROW = 14, PAD = 28, HEAD = 30;
 export const ZMIN = 0.25, ZMAX = 2.5;
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// The folders the tab watches (ADR-5468): the panel's set for this repo, .ank
+// and refs/ank under the common git dir, from what `ank status --json` (ank)
+// and git (GIT_ARGS) printed in the tab's root; .ank alone when they cannot say.
+export function graphWatch({ root, ank, git }) {
+  const { repo, state } = resolveRepo({ cwd: root, last: null, ank, git });
+  return state === "repo" ? repo.watch : [`${root}/.ank`];
+}
 
 // The view stored by the last visit, or null when it names none.
 export const storedView = (value) => (VIEWS.some(([k]) => k === value) ? value : null);
