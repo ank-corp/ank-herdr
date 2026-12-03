@@ -47,7 +47,7 @@ test("reader: an ADR's rule, what it supersedes and amends", () => {
   assert.equal(adr.status, "accepted");
   assert.match(adr.rule, /^The mod's only writing commands are ank accept and ank reject --reason/);
   assert.equal(adr.criterion, null);
-  assert.equal(adr.supersedes, "ADR-99bc8080b65b");
+  assert.equal(adr.supersedes, "ADR-0000000099bc");
   assert.deepEqual(adr.scope, ["mods/ank/**"]);
   assert.match(adr.body, /^ADR-99bc gated accept on the default branch\./);
 
