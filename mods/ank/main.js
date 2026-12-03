@@ -2,7 +2,7 @@
 // and Changes card with its 42px header, the Agents rows, and four groups.
 // Everything that does not draw or call herdr lives in ./lib (ADR-5872).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
 import { IncompatibleContract, statusView, openTasksView, reviewView, contextView } from "./lib/adapters.js";
@@ -15,6 +15,8 @@ import { agentFor } from "./lib/agent.js";
 import { ago } from "./lib/reader.js";
 import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
+import { RECENT_FIND, recentEntities, recentFeed, feedDays } from "./lib/recent.js";
+import { searchArgs, searchResults } from "./lib/search.js";
 import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
 
@@ -66,6 +68,25 @@ export default class Ank extends View {
     this.candidates = null; // repos under the open terminals, null while probed
     this.probed = null; // the terminal cwds the candidates were read from
     this.chooseError = null;
+    this.mode = "now"; // "now", or "recent" while the clock button is on
+    this.feed = null; // the Recent feed, read only while Recent is open
+    this.feedLoading = false;
+    this.feedDirty = false;
+    this.searching = false; // the search input is shown under the header
+    this.query = "";
+    this.results = null;
+    this.search = InputState.new({ placeholder: "Search titles, scopes, criteria" });
+    this.search.on("change", (_e, cx) => {
+      this.query = this.search.value();
+      this.find(cx);
+    });
+    // Test hooks for the shots: a layout or tab.new prop opens Recent or a search.
+    if (p?.view === "recent") this.mode = "recent";
+    if (p?.query) {
+      this.searching = true;
+      this.search.set_value(p.query);
+      this.query = p.query;
+    }
     this.restore();
     this.follow(this.target());
   }
@@ -168,6 +189,8 @@ export default class Ank extends View {
       this.status = null;
       this.views = {};
       this.latest = {};
+      this.feed = null;
+      this.results = null;
       this.watch(cx);
       localStorage.setItem(STORE_KEY, storeValue(repo));
     }
@@ -319,7 +342,66 @@ export default class Ank extends View {
     } finally {
       this.loading = false;
     }
+    // A corpus change reads Recent again while it is open, and the search.
+    if (this.mode === "recent") this.loadRecent(cx);
+    if (searchArgs(this.query)) this.find(cx);
     cx.notify();
+  }
+
+  // Recent: one ank find, then ank show on its newest entities (at most 25);
+  // run only while Recent is open. A change landing meanwhile owes one more.
+  loadRecent(cx) {
+    if (this.feedLoading) {
+      this.feedDirty = true;
+      return;
+    }
+    this.feedLoading = true;
+    this.cx.spawn(async (cx) => {
+      try {
+        do {
+          this.feedDirty = false;
+          const repo = this.repo;
+          if (!repo || this.mode !== "recent") break;
+          const found = await run(this.ank, RECENT_FIND.args, repo.root);
+          if (repo !== this.repo) continue;
+          let entities;
+          try {
+            entities = recentEntities(found?.stdout ?? "");
+          } catch (e) {
+            if (!(e instanceof IncompatibleContract)) throw e;
+            entities = [];
+          }
+          const shows = await Promise.all(entities.map((e) => run(this.ank, ["show", e.id, "--json"], repo.root)));
+          if (repo !== this.repo) continue;
+          this.feed = recentFeed(entities, shows.map((s) => s?.stdout ?? null));
+        } while (this.feedDirty);
+      } finally {
+        this.feedLoading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  // The search: ank find <query> --json on each change of the input.
+  find(cx) {
+    const args = searchArgs(this.query);
+    if (!args) {
+      this.results = null;
+      return cx.notify();
+    }
+    const repo = this.repo;
+    if (!repo) return;
+    this.cx.spawn(async (cx) => {
+      const r = await run(this.ank, args, repo.root);
+      if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) return; // the query moved on
+      try {
+        this.results = searchResults(r?.stdout ?? "");
+      } catch (e) {
+        if (!(e instanceof IncompatibleContract)) throw e;
+        this.results = [];
+      }
+      cx.notify();
+    });
   }
 
   // ---- drawing, in the vocabulary of Files / Changes / Agents ----
@@ -345,9 +427,24 @@ export default class Ank extends View {
         .hover((s) => s.bg(t.hover)).tooltip("Corpus health")
         .on_click(() => this.openHealth(pill))
         .child(pill.label)))
-      // Search and Recent draw here; their views land with TASK-1327.
-      .child(this.iconButton(t, "ank-search", "search", false, "Search", () => {}))
-      .child(this.iconButton(t, "ank-recent", "clock", false, "Recent activity", () => {}))
+      .child(this.iconButton(t, "ank-search", "search", this.searching, this.searching ? "Close search" : "Search", (cx) => {
+        this.searching = !this.searching;
+        if (this.searching) this.search.focus();
+        else {
+          // Closing the search clears it.
+          this.search.set_value("");
+          this.query = "";
+          this.results = null;
+        }
+        cx.notify();
+      }))
+      .child(this.iconButton(t, "ank-recent", "clock", this.mode === "recent",
+        this.mode === "recent" ? "Back to what is open" : "Recent activity", (cx) => {
+          this.mode = this.mode === "recent" ? "now" : "recent";
+          if (this.mode === "recent") this.loadRecent(cx);
+          else this.feed = null;
+          cx.notify();
+        }))
       .child(this.iconButton(t, "ank-repo", this.choosing ? "x" : "folder", this.choosing,
         this.choosing ? "Close" : "Show another repository", (cx) => {
           this.choosing = !this.choosing;
@@ -393,7 +490,59 @@ export default class Ank extends View {
     if (!this.repo) return card.child(this.message(t, "Focus a terminal inside an ank repository, or pick one above."));
     if (this.error) return card.child(this.message(t, this.error));
     if (!this.status) return card.child(this.message(t, "Reading…"));
-    return card.child(v_flex().id("ank-list").flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar().children(this.rows(t)));
+    if (this.searching) card.child(h_flex().flex_none().p(8).border_b(1).border_color(t.border)
+      .child(Input.new(this.search).h(30).px(10).rounded(8).border_1().border_color(t.accent).bg(t.background)
+        .text_size(12.5).text_color(t.foreground)));
+    const list = searchArgs(this.query) ? this.resultRows(t) : this.mode === "recent" ? this.feedRows(t) : this.rows(t);
+    return card.child(v_flex().id("ank-list").flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar().children(list));
+  }
+
+  note(t, text) {
+    return div().px(8).pt(12).text_size(12).text_color(t.dim).child(text);
+  }
+
+  // The search's results: kind, title, state; a click opens the reader.
+  resultRows(t) {
+    if (!this.results) return [this.note(t, "Searching…")];
+    if (!this.results.length) return [this.note(t, `Nothing matches “${this.query.trim()}”.`)];
+    return [div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim)
+      .child(`${this.results.length} found`),
+    ...this.results.map((r) => {
+      const glyph = div().px(3).h(14).rounded(3).bg(t.raised).text_size(9).font_bold().text_color(t.muted)
+        .flex().items_center().child(r.letter);
+      return this.baseRow("f", r, glyph, t.foreground, t)
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(r.state));
+    })];
+  }
+
+  // Recent: the feed by day; a filled dot for a log entry, a ring for
+  // machinery; who, the entity's title, the message and its age.
+  feedRows(t) {
+    if (!this.feed) return [this.note(t, "Reading the history…")];
+    if (!this.feed.length) return [this.note(t, "Nothing happened yet.")];
+    const now = Date.now();
+    const out = [];
+    let n = 0;
+    for (const day of feedDays(this.feed, now)) {
+      out.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(day.label));
+      for (const e of day.entries) {
+        const dot = div().size(7).rounded(4)
+          .when(e.human, (el) => el.bg(t.accent))
+          .when(!e.human, (el) => el.border(1.5).border_color(t.dim));
+        out.push(h_flex().id(`ank-feed-${n++}`).px(8).py(5).flex_none().rounded(8).gap(9).items_start().cursor_pointer()
+          .hover((el) => el.bg(t.hover))
+          .on_click(() => openEntity(e.entity.id, this.repo?.root, this.ank))
+          .tooltip(rowTip(e.entity))
+          .child(h_flex().w(14).h(18).flex_none().items_center().justify_center().child(dot))
+          .child(v_flex().flex_1().min_w(0)
+            .child(h_flex().gap(6).min_w(0).text_size(11.5)
+              .child(div().flex_none().font_medium().text_color(t.foreground).child(e.who ?? "?"))
+              .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(e.entity.title ?? e.entity.id)))
+            .child(div().text_size(12.5).text_color(e.human ? t.foreground : t.muted).child(e.message)))
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(e.timestamp, now))));
+      }
+    }
+    return out;
   }
 
   rows(t) {
