@@ -73,3 +73,46 @@ test("groups: nothing read yet gives four empty groups", () => {
     [[], [], [], []],
   );
 });
+
+// Recorded from a repo where TASK-f5cc's claim by claude:hooks has expired:
+// context lists it "in_progress expired:claude:hooks"; status and find do not.
+const lapsed = () => ({
+  status: statusView(fixture("lapsed/status.json")),
+  open: openTasksView(fixture("lapsed/find-open.json")),
+  review: reviewView(fixture("lapsed/review.json")),
+  ready: contextView(fixture("lapsed/context.json")),
+});
+
+test("groups: a task whose claim lapsed is In progress with its last holder, marked lapsed", () => {
+  const [, working] = panelGroups(lapsed());
+  assert.deepEqual(working.rows, [
+    { id: "TASK-2ef54a98aa3d", short: "TASK-2ef5", title: "Rate-limit the public API", status: "claimed", holder: "claude:web", lapsed: true },
+    { id: "TASK-f4d0c758f9a6", short: "TASK-f4d0", title: "problem+json error middleware", status: "claimed", holder: "codex:api", lapsed: true },
+    { id: "TASK-f5ccea0f4108", short: "TASK-f5cc", title: "Payment provider webhooks", status: "claimed", holder: "claude:hooks", lapsed: true },
+  ]);
+});
+
+test("groups: a task whose claim lapsed is neither Ready nor Blocked", () => {
+  const [, , ready, blocked] = panelGroups(lapsed());
+  assert.deepEqual(ready.rows.map((r) => r.id), ["TASK-b9aacd409b36"]);
+  assert.deepEqual(blocked.rows.map((r) => r.id), ["TASK-0b6e952212a0", "TASK-577bef3f2468", "TASK-dd71fc853ce9", "TASK-fb2893c8d15a"]);
+});
+
+test("groups: a live claim carries no lapsed mark", () => {
+  const [, working] = panelGroups(full());
+  assert.equal(working.rows.some((r) => "lapsed" in r), false);
+});
+
+test("groups: the reader's own lapsed claim stays In progress, marked lapsed", () => {
+  const status = { identity: "fixture:b", claim: { id: "TASK-96815ca5ecd3", expires: "2026-11-24T14:59:09Z", lapsed: true }, elsewhere: [] };
+  const [, working, ready, blocked] = panelGroups({ status, open: { items: [] }, ready: null });
+  assert.deepEqual(working.rows, [{ id: "TASK-96815ca5ecd3", short: "TASK-9681", title: null, status: "claimed", holder: "fixture:b", lapsed: true }]);
+  assert.deepEqual([ready.rows, blocked.rows], [[], []]);
+});
+
+test("groups: a lapsed claim also held live elsewhere is drawn once, live", () => {
+  const status = { elsewhere: [{ id: "TASK-f5ccea0f4108", title: "Payment provider webhooks", holder: "claude:new" }] };
+  const [, working] = panelGroups({ ...lapsed(), status });
+  const rows = working.rows.filter((r) => r.id === "TASK-f5ccea0f4108");
+  assert.deepEqual(rows, [{ id: "TASK-f5ccea0f4108", short: "TASK-f5cc", title: "Payment provider webhooks", status: "claimed", holder: "claude:new" }]);
+});

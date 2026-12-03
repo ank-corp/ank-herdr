@@ -14,9 +14,11 @@ export function tasksSection({ open, status }) {
     seen.add(row.id);
     rows.push(row);
   };
-  // The own claim has no title in status, and find never lists it (in_progress).
+  // The own claim has no title in status, and find never lists it (in_progress);
+  // when it expired, status still names it, marked lapsed.
   if (status?.claim) {
-    add({ id: status.claim.id, short: short(status.claim.id), title: null, status: "claimed", holder: status.identity });
+    const row = { id: status.claim.id, short: short(status.claim.id), title: null, status: "claimed", holder: status.identity };
+    add(status.claim.lapsed ? { ...row, lapsed: true } : row);
   }
   for (const c of status?.elsewhere ?? []) {
     add({ id: c.id, short: short(c.id), title: c.title ?? null, status: "claimed", holder: c.holder ?? null });

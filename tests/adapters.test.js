@@ -1,7 +1,8 @@
 // Fixtures in tests/fixtures/ are real ank 0.9.5 --json output: empty/ from a
 // freshly initialised corpus, full/ from a throwaway corpus holding a done task,
 // a task claimed by fixture:b, a task blocked by it, an open task and a proposed
-// ADR; constraints/ is `ank context mods/ank/lib --json` in this repository.
+// ADR; constraints/ is `ank context mods/ank/lib --json` in this repository;
+// lapsed/ from a corpus holding three tasks whose claims expired.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -192,3 +193,13 @@ for (const [name, adapt] of Object.entries(adapters)) {
     }
   });
 }
+
+test("contextView: a claim that expired is phase lapsed, with its last holder", () => {
+  const view = contextView(readFileSync(new URL("./fixtures/lapsed/context.json", import.meta.url), "utf8"));
+  const t = view.tasks.find((x) => x.id === "TASK-f5ccea0f4108");
+  assert.deepEqual([t.phase, t.holder], ["lapsed", "claude:hooks"]);
+  assert.deepEqual(
+    view.tasks.filter((x) => x.phase === "lapsed").map((x) => x.holder),
+    ["claude:web", "codex:api", "claude:hooks"],
+  );
+});
