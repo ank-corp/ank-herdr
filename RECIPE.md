@@ -23,9 +23,10 @@ and prompt dialogs, the tab bar's toggle buttons. Icons come from
 `graph.svg`, `fit.svg`, and the two toast anchors).
 
 1. **Sidebar**, exactly as in `main`: brand, spaces, agents, footer.
-2. **Tab bar** (42px), `main`'s, with one more button: an icon-only **anchor
-   toggle** left of `+`, `selected` background while the card is shown,
-   tooltip "Hide ank" or "Show ank". A tab whose lead pane is the ank mod and
+2. **Tab bar** (42px), `main`'s, with one more button after Files and
+   Changes: the **ank toggle**, the anchor and the label "Ank", drawn as
+   Files and Changes are, `selected` background while the card is shown, no
+   tooltip. A tab whose lead pane is the ank mod and
    has no program icon (the graph tab, a reader in its own tab) shows the
    anchor where the program icon would be.
 3. **Work body**, an 8px padded row with 8px gaps: the active tab's panes as
@@ -241,7 +242,7 @@ Title and body:
   back when the task is open again). Worktrees of one repo share `refs/ank`,
   so a change is said once per common git dir. Clicking the toast splits a
   reader on the entity.
-- **The anchor toggle** shows or hides the layout block `ank`
+- **The ank toggle** shows or hides the layout block `ank`
   (`layout.show`/`layout.hide`); it is drawn only when the layout has that
   block.
 - **Another ank version.** If ank answers in a contract other than 1, or none,
@@ -261,8 +262,8 @@ Title and body:
 - **Mod `mods/ank-tabs/`**: a clone of Herdr's `tabs` mod 0.1.18
   (`cloned_from` in `mod.json`, `mods/tabs/` paths rewritten to
   `mods/ank-tabs/`, its window-button SVGs copied). Two blocks marked
-  `// ank-herdr:` are the only changes: the anchor toggle before the `+`
-  button, and the anchor on ank tabs. When Herdr's `tabs` changes, clone it
+  `// ank-herdr:` are the only changes: the ank toggle after Files and
+  Changes, and the anchor on ank tabs. When Herdr's `tabs` changes, clone it
   again and reapply both blocks.
 - **Mod `mods/ank/`**: `mod.json` is `{ "place": "right", "size": 320 }`.
   One mod, several views, routed on `props()` in `main.js`: `reader` (the

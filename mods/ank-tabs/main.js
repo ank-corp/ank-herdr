@@ -149,18 +149,18 @@ export default class Tabs extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
-      // ank-herdr: the ank panel's toggle, drawn as Files and Changes are.
-      .when(Boolean(find(root, "ank")), el => {
-        const on = !find(root, "ank").hidden;
-        return el.child(h_flex().id("panel-ank").size(26).justify_center().gap(5).flex_none().items_center().rounded(6)
-          .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-          .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-          .on_click(() => run(on ? "layout.hide" : "layout.show", { id: "ank" }))
-          .tooltip(on ? "Hide ank" : "Show ank").child(svg("mods/ank/anchor.svg").size(14)));
-      })
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      // ank-herdr: the ank panel's toggle, drawn as Files and Changes are (ADR-08e70cd51653).
+      .when(Boolean(find(root, "ank")), el => {
+        const on = !find(root, "ank").hidden;
+        return el.child(h_flex().id("panel-ank").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+          .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+          .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+          .on_click(() => run(on ? "layout.hide" : "layout.show", { id: "ank" }))
+          .child(svg("mods/ank/anchor.svg").size(14)).child("Ank"));
+      })
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/ank-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/ank-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/ank-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
