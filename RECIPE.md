@@ -1,9 +1,10 @@
 # ank
 
-Herdr's `main` window with an **ank card** beside the panes: it shows the
-[ank](https://ank.dekrow.com) corpus of the repository the focused terminal is
-in, as four groups of what asks something of you: proposals to ratify, tasks
-in progress, tasks ready to start, and the blocked ones folded. A click opens
+Your [ank](https://ank.dekrow.com) tasks and decisions beside your terminals,
+in Herdr's `main` window. An **ank card** beside the panes shows the corpus of
+the repository the focused terminal is in, as four groups of what asks
+something of you: proposals to ratify, tasks in progress, tasks ready to
+start, and the blocked ones folded. A click opens
 any entity in a **reader pane** beside the terminals; a proposal opens a
 **review dialog** that accepts or rejects it. From the card's header you open
 the **graph tab**, **Recent** activity, a **search**, and the **corpus
