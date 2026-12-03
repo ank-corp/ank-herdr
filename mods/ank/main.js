@@ -21,6 +21,7 @@ import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
 import { Graph } from "./graph.js";
 import { graphTabName } from "./lib/graph.js";
+import { Notifier } from "./notifier.js";
 
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -92,6 +93,8 @@ export default class Ank extends View {
     }
     this.restore();
     this.follow(this.target());
+    // Notifications for the repo shown and the ank repos under the open terminals.
+    this.notifier = new Notifier({ cx, ank: this.ank, shown: () => this.repo });
   }
 
   // The folder to show: props.root pins a repo, else the focused terminal's (ADR-2df9).
@@ -109,6 +112,7 @@ export default class Ank extends View {
     if (p?.dialog) return this.dialog.render(t);
     const cwd = this.target();
     if (cwd !== this.cwd) this.follow(cwd);
+    this.notifier.sync(); // the watched set follows terminals() and the repo shown
     return this.draw(t);
   }
 
