@@ -1,0 +1,64 @@
+// The graph tab's drawing code and its wiring in main.js, read as text: they
+// import herdr, so they are read, not run.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const strip = (s) => s.replace(/\/\/.*$/gm, "");
+const graph = strip(read("mods/ank/graph.js"));
+const main = strip(read("mods/ank/main.js"));
+const lib = read("mods/ank/lib/graph.js");
+
+test("graph tab: the lib is pure (ADR-5872)", () => {
+  assert.doesNotMatch(lib, /from "(herdr|gpui-kit|gpui-base)"/);
+});
+
+test("graph tab: colors from theme() only, no font but the scope chips' mono, as the reader's", () => {
+  assert.doesNotMatch(graph, /["'`]#[0-9a-f]{3,8}["'`]/i);
+  assert.doesNotMatch(graph, /\brgba?\(|\bhsla?\(/);
+  for (const m of graph.matchAll(/font_family\(([^)]*)\)/g)) assert.equal(m[1], '"JetBrains Mono"');
+});
+
+test("graph tab: the force layout runs in a task, in chunks, never in render", () => {
+  const render = graph.slice(graph.indexOf("  render(t) {"));
+  assert.doesNotMatch(render, /forceStep|forceLayout|simulate\(/);
+  const mapView = graph.slice(graph.indexOf("  mapView("), graph.indexOf("  // ---- shared pieces"));
+  assert.doesNotMatch(mapView, /forceStep|forceLayout|simulate\(/);
+  const simulate = graph.slice(graph.indexOf("  async simulate("), graph.indexOf("  relayout("));
+  assert.match(simulate, /await cx\.sleep\(0\)/);
+  assert.match(simulate, /forceStep\(/);
+  assert.match(graph, /cx\.spawn\(\(cx\) => this\.simulate\(/);
+});
+
+test("graph tab: reloads on folder events beyond .ank/index.db*, never on a timer (ADR-5468)", () => {
+  assert.match(graph, /watchFolder\(`\$\{root\}\/\.ank`\)/);
+  assert.match(graph, /if \(corpusChanges\(paths\)\.length\) this\.load\(cx\)/);
+  assert.doesNotMatch(graph, /cx\.timer|setInterval|setTimeout/);
+});
+
+test("graph tab: reads only through ank --json, writes nothing (ADR-98bd, ADR-c5e7)", () => {
+  const execs = [...graph.matchAll(/run\(\[([^\]]*)\]\)/g)].map((m) => m[1]);
+  assert.deepEqual(execs, ['"find", "", "--json"', '"show", e.id, "--json"', '"graph", "--json"']);
+  assert.doesNotMatch(graph, /"(accept|reject|claim|done|release|log|close|amend|check)"/);
+});
+
+test("graph tab: the last view in localStorage, the pane renamed Graph, the reader opened by openEntity", () => {
+  assert.match(graph, /localStorage\.setItem\(VIEW_KEY, k\)/);
+  assert.match(graph, /command\("pane\.rename", \{ pane: me, name: "Graph" \}\)/);
+  assert.match(graph, /openEntity\(id, root, ank\)/);
+  assert.match(graph, /window\.paint_path\(/);
+  assert.match(graph, /PathBuilder\.stroke\(/);
+  assert.match(graph, /cubic_bezier_to\(/);
+});
+
+test("graph tab: main.js routes props().graph and opens the tab from a button left of Search", () => {
+  assert.match(main, /import \{ Graph \} from "\.\/graph\.js"/);
+  assert.match(main, /if \(props\(\)\?\.graph\) return void \(this\.graph = new Graph\(this, cx\)\)/);
+  assert.match(main, /if \(this\.graph\) return this\.graph\.render\(t\)/);
+  const button = main.indexOf('"ank-graph-open"'), search = main.indexOf('"ank-search"');
+  assert.ok(button > 0 && button < search, "the graph button sits left of Search");
+  assert.match(main, /command\("tab\.new", \{ name: graphTabName\(this\.repo\.root\), mod: MOD, props: \{ graph: true, root: this\.repo\.root, ank: this\.ank \} \}\)/);
+  assert.match(main, /svg\("mods\/ank\/graph\.svg"\)/);
+  for (const icon of ["graph", "fit", "anchor"]) assert.ok(existsSync(new URL(`../mods/ank/${icon}.svg`, import.meta.url)), icon);
+});
