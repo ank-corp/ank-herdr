@@ -48,3 +48,9 @@ test("main: the view dispatch routes on props before the panel", () => {
 test("mod.json: the mockup's manifest", () => {
   assert.deepEqual(manifest, { place: "right", size: 320 });
 });
+
+test("main: a lapsed holder is drawn dim with the tooltip 'claim lapsed'", () => {
+  assert.match(code, /import \{[^}]*\bLAPSED_TIP\b[^}]*\} from "\.\/lib\/groups\.js"/);
+  assert.match(code, /r\.lapsed/);
+  assert.match(code, /\.tooltip\(LAPSED_TIP\)/);
+});

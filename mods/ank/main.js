@@ -10,7 +10,7 @@ import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpus
 import { READS as SECTION_READS } from "./lib/sections.js";
 import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate } from "./lib/accept.js";
-import { panelGroups } from "./lib/groups.js";
+import { panelGroups, LAPSED_TIP } from "./lib/groups.js";
 import { agentFor } from "./lib/agent.js";
 import { ago } from "./lib/reader.js";
 import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
@@ -626,6 +626,7 @@ export default class Ank extends View {
   }
 
   // In progress: the title and the agent's last log line in one block, one hover, one selection.
+  // A lapsed claim's holder is drawn dimmer, its tooltip saying so.
   workingRow(r, t) {
     const glyph = svg(ICON("spinner")).size(12).flex_none().text_color(t.working).spin(900);
     const last = this.latest[r.id];
@@ -645,7 +646,10 @@ export default class Ank extends View {
       .child(h_flex().h(18).gap(9).items_center().min_w(0)
         .child(h_flex().w(14).flex_none().items_center().justify_center().child(glyph))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.title ?? r.id))
-        .child(div().flex_none().max_w(110).truncate().text_size(11).text_color(t.dim).child(r.holder ?? ""))
+        .child(r.lapsed
+          ? div().id(`ank-lapsed-${r.id}`).flex_none().max_w(110).truncate().text_size(11).text_color(t.dim + "88")
+            .tooltip(LAPSED_TIP).child(r.holder ?? "")
+          : div().flex_none().max_w(110).truncate().text_size(11).text_color(t.dim).child(r.holder ?? ""))
         .when(Boolean(button), (el) => el.child(button)))
       .when(Boolean(last), (el) => el.child(h_flex().pl(23).gap(6).text_size(11.5).min_w(0)
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(last.message))

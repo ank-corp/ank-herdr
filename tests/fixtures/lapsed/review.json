@@ -1,0 +1,1 @@
+{"contract":1,"proposed":[{"id":"ADR-17a96565d5c0","title":"Idempotency keys on every POST"},{"id":"SPEC-cca0606b8467","title":"Checkout flow"},{"id":"SPEC-e59ac4320e24","title":"Public API limits"}],"signers":[],"live":[{"id":"ADR-a8ea864f4221","title":"Money is never a float","files":1,"anchored_by":"ref"}],"dead":0,"faults":0,"signals":9,"unowed":2}
