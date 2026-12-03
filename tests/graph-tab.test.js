@@ -32,9 +32,18 @@ test("graph tab: the force layout runs in a task, in chunks, never in render", (
 });
 
 test("graph tab: reloads on folder events beyond .ank/index.db*, never on a timer (ADR-5468)", () => {
-  assert.match(graph, /watchFolder\(`\$\{root\}\/\.ank`\)/);
-  assert.match(graph, /if \(corpusChanges\(paths\)\.length\) this\.load\(cx\)/);
+  // The panel's set (graphWatch, tests/graph-watch.test.js), not .ank alone.
+  assert.match(graph, /for \(const dir of graphWatch\(\{ root, ank: status, git \}\)\)/);
+  assert.match(graph, /watchFolder\(d\)/);
+  assert.match(graph, /if \(!this\.closed && corpusChanges\(paths\)\.length\) this\.load\(cx\)/);
   assert.doesNotMatch(graph, /cx\.timer|setInterval|setTimeout/);
+});
+
+test("graph tab: its watches are cancelled when the tab closes", () => {
+  const close = graph.slice(graph.indexOf("  close() {"), graph.indexOf("  load(cx) {"));
+  assert.match(close, /this\.closed = true/);
+  assert.match(close, /for \(const w of this\.watches\) w\.cancel\(\)/);
+  assert.match(main, /async close\(_cx\) \{\s*this\.graph\?\.close\(\);/);
 });
 
 test("graph tab: reads only through ank --json, writes nothing (ADR-98bd, ADR-c5e7)", () => {

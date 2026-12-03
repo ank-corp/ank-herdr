@@ -10,12 +10,12 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, props, watchFolder, run as command, panes, spaces } from "herdr";
 import { openEntity } from "./reader.js";
 import { ago } from "./lib/reader.js";
-import { corpusChanges, repoName } from "./lib/repo.js";
+import { corpusChanges, repoName, parentDir, touches, GIT_ARGS } from "./lib/repo.js";
 import {
   VIEW_KEY, VIEWS, KINDS, STATES, DEFAULT_STATES, W, H, PAD, MAP_ITERATIONS,
   storedView, graphEntities, graphEdges, graphNode, short, visible, matches, filtering, scopesOf, countBy, relations,
   lightSet, flowLayout, boardColumns, boardSize, zoomAt, fitCamera, wheelZoom, isDrag, mapKey, forceSeed, forceStep,
-  forceDone, statusChip, kindTone, kindLetter, cardLine, logCount, selectionLine, filterCount, graphTabName,
+  forceDone, statusChip, kindTone, kindLetter, cardLine, logCount, selectionLine, filterCount, graphTabName, graphWatch,
 } from "./lib/graph.js";
 
 const MOD = "ank";
@@ -50,40 +50,96 @@ export class Graph {
     this.query = "";
     this.search = InputState.new({ placeholder: "Search titles, ids, scopes, logs" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value(); cx.notify(); });
+    this.watches = []; // the pending watchFolder calls, cancelled by close()
+    this.closed = false;
+    this.loading = false;
+    this.dirty = false;
     this.load(cx);
     this.watch(cx);
   }
 
-  // Every ank read rewrites .ank/index.db*: a batch holding only those is the
-  // graph hearing itself, and reloading on it would loop (ADR-5468).
+  // The folders the panel watches for this repo (graphWatch): .ank and refs/ank
+  // under the common git dir, so a claim, a release or a done taken in a
+  // terminal redraws the graph, with no timer (ADR-5468).
   watch(cx) {
-    const { root } = props();
+    const { root, ank } = props();
+    const run = (program, args) => exec(program, args, { cwd: root }).catch(() => null);
     cx.spawn(async (cx) => {
-      for (;;) {
-        let paths;
-        try { paths = await watchFolder(`${root}/.ank`); } catch { return; }
-        if (corpusChanges(paths).length) this.load(cx);
-      }
+      const status = await run(ank, ["status", "--json"]);
+      const git = status && status.code === 0 ? await run("git", GIT_ARGS) : null;
+      if (this.closed) return;
+      for (const dir of graphWatch({ root, ank: status, git })) cx.spawn((cx) => this.follow(dir, cx));
     });
   }
 
+  // One loop per folder. A folder that does not exist yet (refs/ank before the
+  // first claim) rejects the watch: its parent is watched instead, its batches
+  // filtered to that folder. Every ank read rewrites .ank/index.db*: a batch
+  // holding only those is the graph hearing itself, and reloading on it would loop.
+  async follow(dir, cx) {
+    const wait = async (d) => {
+      const pending = watchFolder(d);
+      this.watches.push(pending);
+      try {
+        return await pending;
+      } finally {
+        this.watches = this.watches.filter((w) => w !== pending);
+      }
+    };
+    while (!this.closed) {
+      let paths;
+      try {
+        paths = await wait(dir);
+      } catch {
+        if (this.closed) return;
+        try {
+          paths = await wait(parentDir(dir));
+        } catch {
+          return; // neither the folder nor its parent can be watched
+        }
+        if (!touches(paths, dir)) continue;
+      }
+      if (!this.closed && corpusChanges(paths).length) this.load(cx);
+    }
+  }
+
+  // The tab goes: its watches are cancelled and its loops end.
+  close() {
+    this.closed = true;
+    for (const w of this.watches) w.cancel();
+    this.watches = [];
+  }
+
+  // One round of ank reads at a time; events that land meanwhile owe one more.
   load(cx) {
+    if (this.loading) {
+      this.dirty = true;
+      return;
+    }
+    this.loading = true;
     const { root, ank } = props();
     const run = (args) => exec(ank, args, { cwd: root }).catch(() => null);
     cx.spawn(async (cx) => {
       try {
-        const wanted = graphEntities((await run(["find", "", "--json"]))?.stdout ?? "");
-        const [shows, graph] = await Promise.all([
-          Promise.all(wanted.map((e) => run(["show", e.id, "--json"]))),
-          run(["graph", "--json"]),
-        ]);
-        let edges = new Map();
-        try { edges = graphEdges(graph?.stdout ?? ""); } catch {}
-        this.nodes = wanted.map((e, i) => graphNode(e, shows[i]?.stdout, edges));
-        this.error = null;
-      } catch (e) {
-        this.error = String(e?.message ?? e);
-        this.nodes = this.nodes ?? null;
+        do {
+          this.dirty = false;
+          try {
+            const wanted = graphEntities((await run(["find", "", "--json"]))?.stdout ?? "");
+            const [shows, graph] = await Promise.all([
+              Promise.all(wanted.map((e) => run(["show", e.id, "--json"]))),
+              run(["graph", "--json"]),
+            ]);
+            let edges = new Map();
+            try { edges = graphEdges(graph?.stdout ?? ""); } catch {}
+            this.nodes = wanted.map((e, i) => graphNode(e, shows[i]?.stdout, edges));
+            this.error = null;
+          } catch (e) {
+            this.error = String(e?.message ?? e);
+            this.nodes = this.nodes ?? null;
+          }
+        } while (this.dirty && !this.closed);
+      } finally {
+        this.loading = false;
       }
       this.mapCache = null;
       this.relayout(cx);
