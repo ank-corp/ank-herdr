@@ -1,19 +1,17 @@
-// Accepting a proposed ADR or spec from the ratification queue: the mod's only
-// writing command, run on the default branch at the person's click (ADR-99bc).
+// Accepting a proposed ADR or spec from the ratification queue: a writing
+// command the mod runs only at the person's click, on any branch (ADR-c5e7:
+// ank ratifies through refs/ank/ratify/<id> and commits nothing).
 // Pure: no herdr, gpui-kit or gpui-base import (ADR-5872).
 
 const RATIFIABLE = /^(ADR|SPEC)-[0-9a-f]+$/;
 
 const isAnk = (program) => /^ank(\.cmd|\.exe)?$/i.test(String(program ?? "").split(/[\\/]/).pop());
 
-// Whether the accept buttons are live, from statusView(): only when the repo's
-// branch is its default_branch. `reason` is what a disabled button says.
+// Whether the accept buttons are live, from statusView(): as soon as ank status
+// is read, whatever the branch (ADR-c5e7 supersedes the default-branch gate of
+// ADR-99bc). `reason` is what a disabled button says.
 export function acceptGate(status) {
   if (!status) return { enabled: false, reason: "ank status not read yet" };
-  const { branch, defaultBranch } = status;
-  if (!defaultBranch) return { enabled: false, reason: "ank knows no default branch here" };
-  if (!branch) return { enabled: false, reason: `no branch checked out: accept runs on ${defaultBranch}` };
-  if (branch !== defaultBranch) return { enabled: false, reason: `on ${branch}: accept runs on ${defaultBranch}` };
   return { enabled: true, reason: null };
 }
 
