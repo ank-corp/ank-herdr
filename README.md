@@ -1,17 +1,23 @@
-<div align="center">
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">
+<img src="docs/assets/header.svg" alt="ank, an arrow, then Herdr" width="320" height="88"></picture></p>
 
-# ank for Herdr
+<h1 align="center">ank for Herdr</h1>
 
-Your [ank](https://ank.dekrow.com) tasks and decisions, beside your terminals.
+<p align="center"><strong>Your <a href="https://ank.dekrow.com">ank</a> tasks and decisions, beside your terminals.</strong><br>
+A <a href="https://herdr.dev">Herdr</a> layout with an ank card, a reader pane, a graph tab and notifications.</p>
 
-![The ank layout in Herdr](preview.png)
+<p align="center"><a href="https://herdr.dev/layouts"><img alt="Herdr layout" src="https://img.shields.io/badge/herdr-layout-8839ef"></a>
+<a href="https://github.com/haksolot/ank"><img alt="ank 0.9.5 or later" src="https://img.shields.io/badge/ank-%E2%89%A5%200.9.5-1f2328"></a>
+<img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platform-windows%20%7C%20macos%20%7C%20linux-lightgrey">
+<a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue"></a></p>
 
-</div>
+<p align="center"><img src="preview.png" alt="The ank layout in Herdr: the sidebar, a terminal, and the ank card with Needs you, In progress, Ready and Blocked"></p>
 
-A [Herdr](https://herdr.dev) layout with an **ank card** next to your panes. It
-follows the repo of the focused terminal and shows what needs you, what your
-agents are doing, and what is ready to start. Click any item to read it, review
-proposals in place, and get notified when an agent takes or finishes a task.
+The **ank card** sits next to your panes. It follows the repo of the focused
+terminal and shows what needs you, what your agents are doing, and what is
+ready to start. Click any item to read it, review proposals in place, and get
+notified when an agent takes or finishes a task.
 
 <table>
   <tr>
@@ -73,4 +79,6 @@ again.
 
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](LICENSE). The Herdr icon in the header comes from
+[Herdr](https://github.com/herdrdev/herdr) (Apache 2.0); its attribution is kept
+in the SVG.
