@@ -5,7 +5,7 @@ slug: notifications-for-the-ank-repos-under-the-open-t
 title: Notifications for the ank repos under the open terminals
 created: 2026-12-03T10:50:41Z
 author: seanl@sean-laptop
-status: open
+status: in_progress
 scope:
   - mods/ank/**
   - tests/**
@@ -15,5 +15,5 @@ done_criteria: |
 criteria_by: creator
 verify: [mod-check, unit]
 schema: 4
-version: 2
+version: 3
 ---
