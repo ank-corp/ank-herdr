@@ -9,10 +9,10 @@ status: proposed
 scope:
   - mods/ank/**
 constraint: |
-  The panel, its dialogs and its reader pane reuse the shapes of Herdr's shipped mods (the Files and Changes card with its 42px header, the Agents rows, group headers and status glyphs, the confirm and prompt dialogs, icon buttons shown on hover, icons from mods/workspace-chrome or the mod's anchor) and the panel shows four groups only: Needs you, In progress, Ready, and Blocked folded by default.
+  The panel, its dialogs, its reader pane and its graph tab reuse the shapes of Herdr's shipped mods (the Files and Changes card with its 42px header, the Agents rows, group headers and status glyphs, the confirm and prompt dialogs, icon buttons shown on hover, the tab bar's toggle buttons, icons from mods/workspace-chrome, lucide-style icons in the mod's folder, or the mod's anchor) and the panel shows four groups only: Needs you, In progress, Ready, and Blocked folded by default.
 amends: [ADR-df0284618122]
 schema: 4
-version: 1
+version: 2
 ---
 
 The first panel drew its own flat column: four sections, status words, ids on every row, the blocked_by tree and the constraints in full. It read as a foreign object in Herdr and was hard to scan. The mockup validated on 2026-12-03 rebuilt it from the shipped mods' parts and kept only what asks something of the person.
