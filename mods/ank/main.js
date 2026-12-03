@@ -1,15 +1,26 @@
-import { View, div } from "gpui-kit";
+// The ank panel, drawn with Herdr's own panel vocabulary (ADR-d162): the Files
+// and Changes card with its 42px header, the Agents rows, and four groups.
+// Everything that does not draw or call herdr lives in ./lib (ADR-5872).
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command } from "herdr";
+import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
-import { IncompatibleContract, statusView, openTasksView, reviewView, graphView, contextView } from "./lib/adapters.js";
+import { IncompatibleContract, statusView, openTasksView, reviewView, contextView } from "./lib/adapters.js";
 import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS } from "./lib/repo.js";
-import { sections, READS as SECTION_READS } from "./lib/sections.js";
-import { installedAgents, startCommand, claimableIds, CLAIMABLE_READ } from "./lib/start.js";
-import { acceptGate, acceptCommand, acceptOutcome } from "./lib/accept.js";
+import { READS as SECTION_READS } from "./lib/sections.js";
+import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
+import { acceptGate } from "./lib/accept.js";
+import { panelGroups } from "./lib/groups.js";
+import { agentFor } from "./lib/agent.js";
+import { ago } from "./lib/reader.js";
+import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 
-const READS = [...SECTION_READS, CLAIMABLE_READ];
+const MOD = "ank";
+const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
+// No constraints and no blocked_by tree: only the reads the four groups use.
+const READS = [...SECTION_READS.filter((r) => r.key === "open" || r.key === "review"), CLAIMABLE_READ];
+const ADAPT = { open: openTasksView, review: reviewView, ready: contextView };
 
 // The focused terminal's folder, or null when it is a mod pane or on another
 // machine (watchFolder watches this machine only).
@@ -24,14 +35,24 @@ function focusedCwd() {
 
 const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => null);
 
-const ADAPT = { open: openTasksView, review: reviewView, graph: graphView, context: contextView, ready: contextView };
+// Opens the reader on `id`. The reader is TASK-c7d1's ./reader.js; until it is
+// there, the import fails and only the selection is shared.
+function openEntity(id, root, ank) {
+  import("./reader.js")
+    .then((m) => m.openEntity(id, root, ank))
+    .catch(() => setShared(SHARED, { id, root, ank, at: Date.now() }));
+}
 
 // Refreshes only on a change of focused folder and on watchFolder events on the
 // repo's .ank/ and refs/ank (ADR-5468): no cx.timer, no sleep, no poll.
 export default class Ank extends View {
   init(_props, cx) {
     this.cx = cx;
-    this.ank = ankProgram(home());
+    // One mod, several views, routed on props: the agent picker popup, a dialog, the panel.
+    const p = props();
+    if (p?.start) return this.initPicker(cx);
+    if (p?.dialog) return;
+    this.ank = p?.ank ?? ankProgram(home());
     this.cwd = undefined;
     this.folder = null; // the last focused folder inside the shown repo
     this.repo = null;
@@ -39,22 +60,101 @@ export default class Ank extends View {
     this.found = null;
     this.status = null;
     this.views = {};
+    this.latest = {}; // task id -> its last log entry
     this.error = null;
     this.watches = [];
     this.loading = false;
     this.dirty = false;
-    this.collapsed = new Set();
-    this.picking = null; // the task whose agent picker is open
-    this.agents = null; // installed knownAgents(), null while asked
-    this.pickError = null;
-    this.accepting = new Set(); // ids whose ank accept is running
-    this.choosing = false; // the header's change control is open
+    this.blockedOpen = false;
+    this.hovered = null;
+    this.choosing = false; // the header's repository chooser is open
     this.candidates = null; // repos under the open terminals, null while probed
     this.probed = null; // the terminal cwds the candidates were read from
     this.chooseError = null;
     this.restore();
-    this.follow(focusedCwd());
+    this.follow(this.target());
   }
+
+  // The folder to show: props.root pins a repo, else the focused terminal's (ADR-2df9).
+  target() {
+    return props()?.root ?? focusedCwd();
+  }
+
+  // Herdr re-renders mods when focus moves; a new folder starts a resolution.
+  render(_cx) {
+    const t = theme();
+    const p = props();
+    if (p?.start) return this.drawPicker(t);
+    if (p?.dialog) return this.drawDialog(t);
+    const cwd = this.target();
+    if (cwd !== this.cwd) this.follow(cwd);
+    return this.draw(t);
+  }
+
+  // ---- the agent picker: a popup copy of this mod ----
+
+  initPicker(cx) {
+    this.agents = null;
+    this.pickError = null;
+    cx.spawn(async (cx) => {
+      try {
+        this.agents = installedAgents(await knownAgents());
+      } catch (e) {
+        this.pickError = `knownAgents failed: ${e?.message ?? e}`;
+      }
+      cx.notify();
+    });
+  }
+
+  // Opens the agent's tab in the repo root; the agent claims the task itself
+  // (ADR-c5e7): no ank command runs here.
+  drawPicker(t) {
+    const { start: id, root, title } = props();
+    const box = v_flex().w_full().p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(`Start an agent on ${title ?? id}`));
+    const note = (s) => box.child(div().px(8).py(6).text_color(t.dim).child(s));
+    if (this.pickError) return note(this.pickError);
+    if (!this.agents) return note("Looking for agents…");
+    if (this.agents.length === 0) return note("No installed agent.");
+    return box.children(this.agents.map((a) => h_flex()
+      .id(`agent-${a.key}`).h(31).px(8).gap(9).rounded(7).items_center().cursor_pointer()
+      .text_color(t.foreground).hover((el) => el.bg(t.hover))
+      .on_click(() => {
+        closeOverlay(props().overlay);
+        try {
+          const { name, args } = startCommand({ root, agent: a, id });
+          command(name, args);
+        } catch (e) {
+          notify({ title: `Could not start ${id}`, body: String(e?.message ?? e), level: "error" });
+        }
+      })
+      .child(div().flex_1().truncate().child(a.name ?? a.key))));
+  }
+
+  // The review and health dialogs are TASK-c198's; until they land, the overlay says what it is for.
+  drawDialog(t) {
+    const p = props();
+    const what = p.dialog === "review" ? (p.title ?? p.id ?? "") : "Corpus health";
+    return v_flex().size_full().p(14).gap(6).bg(t.popover).text_size(12.8)
+      .child(div().font_semibold().text_color(t.foreground).truncate().child(what))
+      .child(div().text_color(t.dim).child("This dialog is not drawn yet."));
+  }
+
+  openPicker(r) {
+    openOverlay({ mod: MOD, kind: "popup", at: "pointer", width: 240, height: 180, props: { start: r.id, title: r.title, root: this.repo?.root } });
+  }
+
+  openReview(r) {
+    openOverlay({ mod: MOD, kind: "dialog", width: 560, height: 460,
+      props: { dialog: "review", id: r.id, title: r.title, kind: r.kind, root: this.repo?.root, ank: this.ank, gate: acceptGate(this.status) } });
+  }
+
+  openHealth(pill) {
+    openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 220,
+      props: { dialog: "health", faults: pill.faults, signals: pill.signals, root: this.repo?.root, repo: repoName(this.repo?.root ?? "") } });
+  }
+
+  // ---- data ----
 
   // The repo stored by the last run, re-read through ank; focus that has found
   // a repo meanwhile wins (ADR-2df9).
@@ -80,13 +180,14 @@ export default class Ank extends View {
       this.repo = repo;
       this.status = null;
       this.views = {};
+      this.latest = {};
       this.watch(cx);
       localStorage.setItem(STORE_KEY, storeValue(repo));
     }
     await this.reload(cx);
   }
 
-  // The picker is drawn: probe the ank repos under the open terminals' cwds,
+  // The chooser is drawn: probe the ank repos under the open terminals' cwds,
   // again whenever that set of folders changes (render runs on terminals()).
   probe() {
     const cwds = terminalCwds(terminals());
@@ -95,13 +196,11 @@ export default class Ank extends View {
     this.probed = probed;
     this.candidates = null;
     this.cx.spawn(async (cx) => {
-      const probes = await Promise.all(
-        cwds.map(async (cwd) => {
-          const ank = await run(this.ank, ["status", "--json"], cwd);
-          const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
-          return { cwd, ank, git };
-        }),
-      );
+      const probes = await Promise.all(cwds.map(async (cwd) => {
+        const ank = await run(this.ank, ["status", "--json"], cwd);
+        const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+        return { cwd, ank, git };
+      }));
       if (probed === this.probed) this.candidates = repoCandidates(probes, this.repo);
       cx.notify();
     });
@@ -132,20 +231,6 @@ export default class Ank extends View {
       this.folder = folder;
       await this.show(out.repo, cx);
     });
-  }
-
-  toggleChoosing(cx) {
-    this.choosing = !this.choosing;
-    this.chooseError = null;
-    this.probed = null;
-    cx.notify();
-  }
-
-  // Herdr re-renders mods when focus moves; a new folder starts a resolution.
-  render(_cx) {
-    const cwd = focusedCwd();
-    if (cwd !== this.cwd) this.follow(cwd);
-    return this.draw();
   }
 
   follow(cwd) {
@@ -203,6 +288,7 @@ export default class Ank extends View {
   }
 
   // One round of ank reads at a time; events that land meanwhile owe one more.
+  // The claimed tasks' shows give In progress its last log lines.
   async reload(cx) {
     if (this.loading) {
       this.dirty = true;
@@ -214,10 +300,9 @@ export default class Ank extends View {
         this.dirty = false;
         const repo = this.repo;
         if (!repo) break;
-        const folder = this.folder ?? repo.root;
         const [out, ...rest] = await Promise.all([
           run(this.ank, ["status", "--json"], repo.root),
-          ...READS.map((r) => run(this.ank, r.args, r.at === "folder" ? folder : repo.root)),
+          ...READS.map((r) => run(this.ank, r.args, repo.root)),
         ]);
         if (repo !== this.repo) continue;
         try {
@@ -228,6 +313,15 @@ export default class Ank extends View {
             if (rest[i]) views[r.key] = ADAPT[r.key](rest[i].stdout);
           });
           this.views = views;
+          const held = heldIds(this.status);
+          const shows = await Promise.all(held.map((id) => run(this.ank, ["show", id, "--json"], repo.root)));
+          if (repo !== this.repo) continue;
+          const latest = {};
+          held.forEach((id, i) => {
+            const last = lastLog(shows[i]?.stdout);
+            if (last) latest[id] = last;
+          });
+          this.latest = latest;
           if (this.status && this.state === "incompatible") this.state = "repo";
         } catch (e) {
           if (!(e instanceof IncompatibleContract)) throw e;
@@ -241,215 +335,184 @@ export default class Ank extends View {
     cx.notify();
   }
 
-  toggle(key, cx) {
-    if (this.collapsed.has(key)) this.collapsed.delete(key);
-    else this.collapsed.add(key);
-    cx.notify();
+  // ---- drawing, in the vocabulary of Files / Changes / Agents ----
+
+  card(t) {
+    return v_flex().id("ank").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
+      .border_1().border_color(t.border).text_color(t.foreground).text_size(13);
   }
 
-  // The start button: opens the picker of installed agents for task `id`.
-  pick(id, cx) {
-    if (this.picking === id) {
-      this.picking = null;
-      return cx.notify();
-    }
-    this.picking = id;
-    this.agents = null;
-    this.pickError = null;
-    cx.notify();
-    this.cx.spawn(async (cx) => {
-      try {
-        const agents = installedAgents(await knownAgents());
-        if (this.picking === id) this.agents = agents;
-      } catch (e) {
-        if (this.picking === id) this.pickError = `knownAgents failed: ${e?.message ?? e}`;
-      }
-      cx.notify();
-    });
+  iconButton(t, id, icon, on, tip, onClick) {
+    return div().id(id).flex_none().p(3).rounded(5).cursor_pointer().text_color(on ? t.foreground : t.dim)
+      .when(on, (el) => el.bg(t.selected)).hover((el) => el.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip).on_click((_e, cx) => onClick(cx)).child(svg(ICON(icon)).size(14));
   }
 
-  // Opens the agent's tab in the repo root; the agent claims the task itself
-  // (ADR-99bc): no ank command runs here.
-  start(id, agent, cx) {
-    this.picking = null;
-    try {
-      const { name, args } = startCommand({ root: this.repo?.root, agent, id });
-      command(name, args);
-    } catch (e) {
-      this.error = `could not start ${id}: ${e?.message ?? e}`;
-    }
-    cx.notify();
-  }
-
-  // The accept button: the mod's only writing command (ADR-99bc), on the
-  // default branch only. The refs/ank watch reloads the queue once it lands.
-  accept(id, cx) {
-    if (this.accepting.has(id) || !acceptGate(this.status).enabled) return;
-    let cmd;
-    try {
-      cmd = acceptCommand({ ank: this.ank, root: this.repo?.root, id });
-    } catch (e) {
-      notify({ title: `ank refused to accept ${id}`, body: String(e?.message ?? e), level: "error" });
-      return;
-    }
-    this.accepting.add(id);
-    cx.notify();
-    this.cx.spawn(async (cx) => {
-      const result = await run(cmd.program, cmd.args, cmd.cwd);
-      this.accepting.delete(id);
-      notify(acceptOutcome(id, result, cmd.program));
-      await this.reload(cx);
-    });
+  header(t) {
+    const pill = healthPill(this.status);
+    return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().font_semibold().child("ank"))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.repo ? repoName(this.repo.root) : ""))
+      .when(Boolean(pill), (el) => el.child(div().id("ank-health").flex_none().px(5).py(1).rounded(4).border_1().cursor_pointer()
+        .border_color(pill.faults ? t.blocked + "66" : t.border).text_size(10).text_color(pill.faults ? t.blocked : t.muted)
+        .hover((s) => s.bg(t.hover)).tooltip("Corpus health")
+        .on_click(() => this.openHealth(pill))
+        .child(pill.label)))
+      // Search and Recent draw here; their views land with TASK-1327.
+      .child(this.iconButton(t, "ank-search", "search", false, "Search", () => {}))
+      .child(this.iconButton(t, "ank-recent", "clock", false, "Recent activity", () => {}))
+      .child(this.iconButton(t, "ank-repo", this.choosing ? "x" : "folder", this.choosing,
+        this.choosing ? "Close" : "Show another repository", (cx) => {
+          this.choosing = !this.choosing;
+          this.chooseError = null;
+          this.probed = null;
+          cx.notify();
+        }));
   }
 
   // The repos under the open terminals, then the system folder picker.
   chooser(t) {
     this.probe();
-    const box = v_flex().gap(2).pt(4).pb(6);
-    if (!this.candidates) box.child(div().text_color(t.dim).child("Looking in the open terminals…"));
-    else if (this.candidates.length === 0) box.child(div().text_color(t.dim).child("No other ank repository in the open terminals."));
-    else {
-      for (const c of this.candidates) {
-        box.child(
-          h_flex()
-            .id(`ank-repo-${c.root}`)
-            .gap(6)
-            .min_w_0()
-            .cursor_pointer()
-            .on_click((_e, cx) => this.choose(c.root, cx))
-            .child(div().flex_shrink_0().text_color(t.foreground).child(c.name))
-            .child(div().min_w_0().truncate().text_color(t.dim).child(c.root)),
-        );
-      }
+    const row = (id, onClick, children) => h_flex().id(id).h(30).px(8).gap(9).flex_none().items_center().rounded(8)
+      .cursor_pointer().hover((el) => el.bg(t.hover)).on_click(onClick).children(children);
+    const rows = [div().px(8).pt(8).pb(2).text_size(11).font_medium().text_color(t.dim).child("Repositories in your terminals")];
+    if (!this.candidates) rows.push(div().px(8).py(6).text_size(12).text_color(t.dim).child("Looking…"));
+    else if (this.candidates.length === 0) rows.push(div().px(8).py(6).text_size(12).text_color(t.dim).child("None besides this one."));
+    else for (const c of this.candidates) {
+      rows.push(row(`ank-cand-${c.root}`, (_e, cx) => this.choose(c.root, cx), [
+        svg(ICON("git-branch")).size(14).flex_none().text_color(t.muted),
+        div().flex_none().child(c.name),
+        div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(c.root),
+      ]));
     }
-    box.child(
-      div()
-        .id("ank-open-folder")
-        .cursor_pointer()
-        .text_color(t.foreground)
-        .on_click((_e, cx) => this.choose(null, cx))
-        .child("Open folder…"),
-    );
-    if (this.chooseError) box.child(div().text_color(t.dim).child(this.chooseError));
-    return box;
+    rows.push(row("ank-open-folder", (_e, cx) => this.choose(null, cx), [
+      svg(ICON("folder-plus")).size(14).flex_none().text_color(t.muted),
+      div().flex_1().text_color(t.muted).child("Open folder…"),
+    ]));
+    if (this.chooseError) rows.push(div().px(8).py(4).text_size(11).text_color(t.blocked).child(this.chooseError));
+    return v_flex().flex_none().p(6).border_b(1).border_color(t.border).children(rows);
   }
 
-  picker(id, t) {
-    const box = v_flex().pl(28).gap(2);
-    if (this.pickError) return box.child(div().text_color(t.dim).child(this.pickError));
-    if (!this.agents) return box.child(div().text_color(t.dim).child("Looking for agents…"));
-    if (this.agents.length === 0) return box.child(div().text_color(t.dim).child("No installed agent."));
-    for (const a of this.agents) {
-      box.child(
-        div()
-          .id(`ank-agent-${id}-${a.key}`)
-          .cursor_pointer()
-          .text_color(t.foreground)
-          .on_click((_e, cx) => this.start(id, a, cx))
-          .child(a.name ?? a.key),
-      );
-    }
-    return box;
+  message(t, text) {
+    return div().p(14).text_size(12).text_color(t.dim).child(text);
   }
 
-  draw() {
-    const t = theme();
-    const line = (text, color = t.foreground) => div().text_color(color).child(text);
-    const col = v_flex().size_full().bg(t.surface).p(10).gap(4).text_size(13);
+  draw(t) {
+    const card = this.card(t).child(this.header(t));
     if (this.state === "incompatible") {
-      return col
-        .child(line("ank"))
-        .child(line(`ank speaks contract ${this.found ?? "none"}; this panel reads contract ${CONTRACT}`, t.dim));
+      return card.child(this.message(t, `ank speaks contract ${this.found ?? "none"}; this panel reads contract ${CONTRACT}.`));
     }
-    if (!this.repo) {
-      return col
-        .child(line("ank"))
-        .child(line("Focus a terminal inside an ank repository, or pick one.", t.dim))
-        .child(this.chooser(t));
-    }
-    col.child(
-      h_flex()
-        .gap(6)
-        .min_w_0()
-        .child(div().flex_1().min_w_0().truncate().text_color(t.foreground).child(repoName(this.repo.root)))
-        .child(
-          div()
-            .id("ank-change-repo")
-            .flex_shrink_0()
-            .cursor_pointer()
-            .text_color(t.dim)
-            .on_click((_e, cx) => this.toggleChoosing(cx))
-            .child(this.choosing ? "cancel" : "change"),
-        ),
-    );
-    if (this.choosing) col.child(this.chooser(t));
-    if (this.error) return col.child(line(this.error, t.dim));
-    const s = this.status;
-    if (!s) return col.child(line("Reading…", t.dim));
-    this.claimable = claimableIds(this.views.ready);
-    col
-      .child(line(`${s.branch ?? "no branch"} · ${s.identity ?? "no identity"}`, t.dim))
-      .child(line(`${s.faults} fault(s) · ${s.signals} signal(s)`, t.dim));
-
-    const body = v_flex().id("ank-sections").flex_1().min_h_0().overflow_y_scroll().gap(10).pt(6);
-    for (const sec of sections({ status: s, ...this.views })) body.child(this.section(sec, t));
-    return col.child(body);
+    if (this.choosing || !this.repo) card.child(this.chooser(t));
+    if (!this.repo) return card.child(this.message(t, "Focus a terminal inside an ank repository, or pick one above."));
+    if (this.error) return card.child(this.message(t, this.error));
+    if (!this.status) return card.child(this.message(t, "Reading…"));
+    return card.child(v_flex().id("ank-list").flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar().children(this.rows(t)));
   }
 
-  section(sec, t) {
-    const open = !this.collapsed.has(sec.key);
-    const head = h_flex()
-      .id(`ank-head-${sec.key}`)
-      .gap(6)
-      .cursor_pointer()
-      .on_click((_e, cx) => this.toggle(sec.key, cx))
-      .child(div().text_color(t.dim).child(open ? "▾" : "▸"))
-      .child(div().text_color(t.foreground).font_weight(600).child(sec.title))
-      .child(div().text_color(t.dim).child(String(sec.rows.length)));
-    const box = v_flex().gap(2).child(head);
-    if (!open) return box;
-    if (sec.rows.length === 0) return box.child(div().pl(14).text_color(t.dim).child(sec.empty));
-    for (const row of sec.rows) box.child(this.row(sec.key, row, t));
-    return box;
+  rows(t) {
+    const [needs, working, ready, blocked] = panelGroups({ status: this.status, ...this.views });
+    const out = [];
+    const group = (key, label, color, n, foldable = false, open = true) => h_flex().id(`ank-g-${key}`).px(8).pt(8).h(30).flex_none()
+      .gap(6).items_center().text_size(11).font_medium()
+      .when(foldable, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => {
+        this.blockedOpen = !this.blockedOpen;
+        cx.notify();
+      }))
+      .child(div().text_color(color).child(label))
+      .child(div().text_color(t.dim).child(String(n)))
+      .child(div().flex_1())
+      .when(foldable, (el) => el.child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.dim)));
+
+    if (needs.rows.length) {
+      out.push(group("needs", needs.title, t.blocked, needs.rows.length));
+      for (const r of needs.rows) out.push(this.queueRow(r, t));
+    }
+    if (working.rows.length) {
+      out.push(group("working", working.title, t.working, working.rows.length));
+      for (const r of working.rows) out.push(this.workingRow(r, t));
+    }
+    if (ready.rows.length) {
+      out.push(group("ready", ready.title, t.dim, ready.rows.length));
+      for (const r of ready.rows) out.push(this.readyRow(r, t));
+    }
+    if (blocked.rows.length) {
+      out.push(group("blocked", blocked.title, t.dim, blocked.rows.length, true, this.blockedOpen));
+      if (this.blockedOpen) for (const r of blocked.rows) out.push(this.blockedRow(r, t));
+    }
+    if (!out.length) out.push(div().px(8).pt(14).text_size(12).text_color(t.dim).child("Nothing open. ank is quiet here."));
+    return out;
   }
 
-  row(key, r, t) {
-    const id = div().flex_shrink_0().text_color(t.dim).child(r.short);
-    const title = (text, color = t.foreground) => div().min_w_0().truncate().text_color(color).child(text ?? "");
-    const h = h_flex().gap(6).pl(14).min_w_0();
-    if (key === "tasks") {
-      const claimed = r.status === "claimed";
-      h.child(id)
-        .child(title(r.title ?? r.id))
-        .child(div().flex_shrink_0().text_color(claimed ? t.working : t.idle).child(claimed ? `claimed by ${r.holder ?? "?"}` : r.status));
-      if (claimed || !this.claimable?.has(r.id)) return h;
-      h.child(
-        div()
-          .id(`ank-start-${r.id}`)
-          .flex_shrink_0()
-          .cursor_pointer()
-          .text_color(t.foreground)
-          .on_click((_e, cx) => this.pick(r.id, cx))
-          .child(this.picking === r.id ? "cancel" : "start"),
-      );
-      return this.picking === r.id ? v_flex().child(h).child(this.picker(r.id, t)) : h;
-    }
-    if (key === "queue") {
-      h.child(id).child(title(r.title)).child(div().flex_shrink_0().text_color(t.dim).child(r.kind));
-      const gate = acceptGate(this.status);
-      const busy = this.accepting.has(r.id);
-      const button = div().id(`ank-accept-${r.id}`).flex_shrink_0();
-      if (busy) return h.child(button.text_color(t.dim).child("accepting…"));
-      if (!gate.enabled) return v_flex().child(h.child(button.text_color(t.dim).child("accept"))).child(div().pl(28).text_color(t.dim).child(gate.reason));
-      return h.child(button.cursor_pointer().text_color(t.foreground).on_click((_e, cx) => this.accept(r.id, cx)).child("accept"));
-    }
-    if (key === "tree") {
-      const color = r.status === "in_progress" ? t.working : r.status === "done" ? t.done : t.foreground;
-      return h.pl(14 + 14 * r.depth).child(div().flex_shrink_0().text_color(t.dim).child(r.depth ? "└" : "·")).child(id).child(title(r.title, color));
-    }
-    return v_flex()
-      .pl(14)
-      .child(h_flex().gap(6).min_w_0().child(id).child(title(r.title)))
-      .child(div().text_color(t.dim).child(r.text ?? ""));
+  selected(id) {
+    return isSelected(shared(SHARED), id, this.repo?.root);
+  }
+
+  // One Agents row: glyph, title (the id in the tooltip), then what sits on the right.
+  baseRow(key, r, glyph, titleColor, t, onClick = () => openEntity(r.id, this.repo?.root, this.ank)) {
+    return h_flex().id(`ank-${key}-${r.id}`).px(8).h(30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
+      .when(this.selected(r.id), (el) => el.bg(t.selected))
+      .hover((el) => el.bg(t.hover))
+      .on_click(onClick)
+      .on_hover((on, cx) => {
+        if (on) this.hovered = r.id;
+        else if (this.hovered === r.id) this.hovered = null;
+        cx.notify();
+      })
+      .tooltip(rowTip(r))
+      .child(h_flex().w(14).flex_none().items_center().justify_center().child(glyph))
+      .child(div().flex_1().min_w(0).truncate().text_color(titleColor).child(r.title ?? r.id));
+  }
+
+  // Needs you: a proposed ADR or spec; the click opens the review dialog.
+  queueRow(r, t) {
+    const glyph = div().px(3).h(14).rounded(3).bg(t.blocked + "26").text_size(9).font_bold().text_color(t.blocked)
+      .flex().items_center().child(r.kind === "spec" ? "S" : "A");
+    return this.baseRow("q", r, glyph, t.foreground, t, () => this.openReview(r))
+      .when(this.hovered === r.id, (el) => el.child(svg(ICON("chevron-right")).size(12).flex_none().text_color(t.dim)));
+  }
+
+  // In progress: the title and the agent's last log line in one block, one hover, one selection.
+  workingRow(r, t) {
+    const glyph = svg(ICON("spinner")).size(12).flex_none().text_color(t.working).spin(900);
+    const last = this.latest[r.id];
+    const agent = agentFor(r.id, { agents: agents(), panes: panes(), spaces: spaces(), terminals: terminals() });
+    const go = goCommand(agent);
+    const button = go && div().id(`ank-go-${r.id}`).flex_none().p(2).rounded(4).text_color(t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Go to ${agent.name}`)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        command(go.name, go.args);
+      })
+      .child(svg(ICON("terminal")).size(13));
+    return v_flex().id(`ank-w-${r.id}`).flex_none().px(8).py(6).gap(3).rounded(8).cursor_pointer()
+      .when(this.selected(r.id), (el) => el.bg(t.selected)).hover((el) => el.bg(t.hover))
+      .on_click(() => openEntity(r.id, this.repo?.root, this.ank))
+      .tooltip(rowTip(r))
+      .child(h_flex().h(18).gap(9).items_center().min_w(0)
+        .child(h_flex().w(14).flex_none().items_center().justify_center().child(glyph))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.title ?? r.id))
+        .child(div().flex_none().max_w(110).truncate().text_size(11).text_color(t.dim).child(r.holder ?? ""))
+        .when(Boolean(button), (el) => el.child(button)))
+      .when(Boolean(last), (el) => el.child(h_flex().pl(23).gap(6).text_size(11.5).min_w(0)
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(last.message))
+        .child(div().flex_none().text_color(t.dim).child(ago(last.timestamp, Date.now())))));
+  }
+
+  // Ready: a ring; on hover, a terminal icon opens the agent picker as a popup.
+  readyRow(r, t) {
+    const glyph = div().size(7).rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+    return this.baseRow("r", r, glyph, t.foreground, t)
+      .when(this.hovered === r.id, (el) => el.child(div().id(`ank-start-${r.id}`).flex_none().p(2).rounded(4).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Start an agent on it")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.openPicker(r);
+        })
+        .child(svg(ICON("terminal")).size(13))));
+  }
+
+  blockedRow(r, t) {
+    const glyph = div().size(7).rounded(4).border(1.5).border_color(t.dim + "88");
+    return this.baseRow("b", r, glyph, t.muted, t);
   }
 }
