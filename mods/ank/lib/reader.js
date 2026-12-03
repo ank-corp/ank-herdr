@@ -99,3 +99,64 @@ export function ago(iso, now) {
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
+
+// The shared key every ank pane reads to follow the selection: the panel (and
+// the graph, and a link in the reader) sets { id, root, ank, at } there.
+export const ENTITY_KEY = "ank.entity";
+
+// What the reader shows: the newest of the shared selection and the pane's own
+// props (a notification or a split opens it on an id), by `at`; null when
+// neither names an entity.
+export function readerSelection(fromShared, props) {
+  const own = props?.id ? { id: props.id, root: props.root ?? null, ank: props.ank ?? null, at: props.at ?? 0 } : null;
+  const shared = fromShared?.id ? fromShared : null;
+  if (!shared) return own;
+  if (!own) return shared;
+  return (own.at ?? 0) > (shared.at ?? 0) ? own : shared;
+}
+
+// Whether `sel` asks for another read than the one `loaded` answers: another
+// id, or the same id asked again (a newer `at`).
+export const isNewSelection = (sel, loaded) => Boolean(sel) && (sel.id !== loaded?.id || (sel.at ?? 0) !== (loaded?.at ?? 0));
+
+// The tab the window shows: the active tab of the active space, else the tab
+// of the focused pane; null when neither is known.
+export function shownTab(spaces, panes) {
+  const space = (Array.isArray(spaces) ? spaces : []).find((s) => s.active);
+  const tab = (space?.tabs ?? []).find((t) => t.active);
+  if (tab) return tab.id;
+  return (Array.isArray(panes) ? panes : []).find((p) => p.focused)?.tab ?? null;
+}
+
+// The open reader of tab `tab`: a pane of mod `mod` other than the graph (the
+// graph is an ank pane too, named "Graph"); any tab's when `tab` is null.
+export function readerPane(panes, tab, mod = "ank") {
+  return (Array.isArray(panes) ? panes : []).find((p) => p.mod === mod && !p.terminal && p.name !== "Graph" && (!tab || p.tab === tab)) ?? null;
+}
+
+const PILLS = {
+  proposed: ["Proposed", "blocked"],
+  accepted: ["Accepted", "done"],
+  rejected: ["Rejected", "dim"],
+  superseded: ["Superseded", "dim"],
+  open: ["Open", "idle"],
+  in_progress: ["In progress", "working"],
+  claimed: ["In progress", "working"],
+  done: ["Done", "done"],
+  closed: ["Closed", "dim"],
+};
+
+// The status pill: its label and the theme key that colors it.
+export function statusPill(status) {
+  const [label, tone] = PILLS[status] ?? [status ?? "?", "dim"];
+  return { label, tone };
+}
+
+// The kind as the header names it.
+export const kindLabel = (kind) => (kind === "adr" ? "ADR" : kind === "spec" ? "Spec" : "Task");
+
+// The tab the reader opens on: the Document, or the Activity when the body is empty.
+export const firstTab = (view) => (view?.body ? "doc" : "log");
+
+// Whether the reader offers Reject and Accept: a proposal, an ADR or a spec.
+export const isProposal = (view) => view?.status === "proposed" && (view.kind === "adr" || view.kind === "spec");

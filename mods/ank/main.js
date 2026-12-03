@@ -8,6 +8,7 @@ import { sections, READS as SECTION_READS } from "./lib/sections.js";
 import { installedAgents, startCommand, claimableIds, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate, acceptCommand, acceptOutcome } from "./lib/accept.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
+import { Reader } from "./reader.js";
 
 const READS = [...SECTION_READS, CLAIMABLE_READ];
 
@@ -31,6 +32,7 @@ const ADAPT = { open: openTasksView, review: reviewView, graph: graphView, conte
 export default class Ank extends View {
   init(_props, cx) {
     this.cx = cx;
+    if (_props?.reader) return void (this.reader = new Reader(this, cx)); // a reader pane (reader.js), not the panel
     this.ank = ankProgram(home());
     this.cwd = undefined;
     this.folder = null; // the last focused folder inside the shown repo
@@ -143,6 +145,7 @@ export default class Ank extends View {
 
   // Herdr re-renders mods when focus moves; a new folder starts a resolution.
   render(_cx) {
+    if (this.reader) return this.reader.render(theme());
     const cwd = focusedCwd();
     if (cwd !== this.cwd) this.follow(cwd);
     return this.draw();
