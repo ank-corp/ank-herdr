@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { statusView, openTasksView, reviewView, contextView } from "../mods/ank/lib/adapters.js";
+import { statusView, openTasksView, proposedView, contextView } from "../mods/ank/lib/adapters.js";
 import { panelGroups } from "../mods/ank/lib/groups.js";
 
 const fixture = (path) => readFileSync(new URL(`./fixtures/${path}`, import.meta.url), "utf8");
@@ -10,7 +10,7 @@ const fixture = (path) => readFileSync(new URL(`./fixtures/${path}`, import.meta
 const full = () => ({
   status: statusView(fixture("full/status.json")),
   open: openTasksView(fixture("full/find-open.json")),
-  review: reviewView(fixture("full/review.json")),
+  review: proposedView(fixture("full/find-proposed.json")),
   ready: contextView(fixture("full/context.json")),
 });
 
@@ -79,7 +79,7 @@ test("groups: nothing read yet gives four empty groups", () => {
 const lapsed = () => ({
   status: statusView(fixture("lapsed/status.json")),
   open: openTasksView(fixture("lapsed/find-open.json")),
-  review: reviewView(fixture("lapsed/review.json")),
+  review: proposedView(fixture("lapsed/find-proposed.json")),
   ready: contextView(fixture("lapsed/context.json")),
 });
 

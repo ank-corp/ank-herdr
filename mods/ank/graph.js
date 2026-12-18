@@ -16,7 +16,10 @@ import {
   storedView, graphEntities, graphEdges, graphNode, short, visible, matches, filtering, scopesOf, countBy, relations,
   lightSet, flowLayout, boardColumns, boardSize, zoomAt, fitCamera, wheelZoom, isDrag, mapKey, forceSeed, forceStep,
   forceDone, statusChip, kindTone, kindLetter, cardLine, logCount, selectionLine, filterCount, graphTabName, graphWatch,
+  SHOW_LIMIT, rowSig, logIds, baseNode, keptNode, refreshPlan,
 } from "./lib/graph.js";
+import { mapLimit } from "./lib/pool.js";
+import { keepShow } from "./lib/showcache.js";
 
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -44,6 +47,9 @@ export class Graph {
     this.dragged = false;
     this.mapCache = null;
     this.laying = null;
+    this.layoutGen = 0; // bumped when the shows of a load have landed: the Map lays out again
+    this.details = new Map(); // id -> { sig, node, shown }: the last show of each entity
+    this.logs = null; // the LOG ids the last find listed
     this.named = false;
     this.kinds = new Set(KINDS.map(([k]) => k));
     this.states = new Set(DEFAULT_STATES);
@@ -111,6 +117,10 @@ export class Graph {
   }
 
   // One round of ank reads at a time; events that land meanwhile owe one more.
+  // find and graph first, and the nodes are drawn from them at once; then the
+  // shows refreshPlan owes, SHOW_LIMIT at a time, each node filled as its show
+  // lands, the others keeping their last show's details (ADR-ff77). An event
+  // landing meanwhile stops starting shows: the next round owes them again.
   load(cx) {
     if (this.loading) {
       this.dirty = true;
@@ -124,15 +134,36 @@ export class Graph {
         do {
           this.dirty = false;
           try {
-            const wanted = graphEntities((await run(["find", "", "--json"]))?.stdout ?? "");
-            const [shows, graph] = await Promise.all([
-              Promise.all(wanted.map((e) => run(["show", e.id, "--json"]))),
-              run(["graph", "--json"]),
-            ]);
+            const [found, graph] = await Promise.all([run(["find", "", "--json"]), run(["graph", "--json"])]);
+            if (this.closed) return;
+            const wanted = graphEntities(found?.stdout ?? "");
+            const logs = logIds(found.stdout).join("|");
             let edges = new Map();
             try { edges = graphEdges(graph?.stdout ?? ""); } catch {}
-            this.nodes = wanted.map((e, i) => graphNode(e, shows[i]?.stdout, edges));
+            const plan = refreshPlan({ entries: wanted, previous: this.details, logsChanged: this.logs !== null && logs !== this.logs });
+            this.logs = logs;
+            const ids = new Set(wanted.map((e) => e.id));
+            for (const id of [...this.details.keys()]) if (!ids.has(id)) this.details.delete(id);
+            this.nodes = wanted.map((e) => {
+              const p = this.details.get(e.id);
+              return p?.shown ? keptNode(p.node, e, edges) : baseNode(e, edges);
+            });
             this.error = null;
+            this.relayout(cx);
+            this.rename();
+            cx.notify();
+            const byId = new Map(wanted.map((e) => [e.id, e]));
+            await mapLimit(plan.show, SHOW_LIMIT, (id) => run(["show", id, "--json"]), (id, r) => {
+              if (this.closed) return;
+              const e = byId.get(id);
+              const shown = Boolean(r && r.code === 0 && r.stdout);
+              const n = shown ? graphNode(e, r.stdout, edges) : null;
+              if (shown) keepShow(localStorage, root, id, r.stdout); // the reader opens it at once
+              // A failed show keeps the last details and is owed again (shown: false).
+              this.details.set(id, { sig: rowSig(e), node: n ?? this.details.get(id)?.node ?? null, shown });
+              if (n) this.nodes = this.nodes.map((x) => (x.id === id ? n : x));
+              cx.notify();
+            }, () => this.closed || this.dirty);
           } catch (e) {
             this.error = String(e?.message ?? e);
             this.nodes = this.nodes ?? null;
@@ -141,7 +172,7 @@ export class Graph {
       } finally {
         this.loading = false;
       }
-      this.mapCache = null;
+      this.layoutGen++;
       this.relayout(cx);
       this.rename();
       cx.notify();
@@ -309,8 +340,14 @@ export class Graph {
   // The force layout runs here, in a task, MAP_ITERATIONS steps in chunks of
   // 20 with a yield between them (Herdr interrupts a long render), cached per
   // set of shown ids.
+  // The Map's cache key: the shown ids and the load generation, so the layout
+  // is made again once a load's shows have brought scopes and edges.
+  mapKeyOf(shown) {
+    return `${this.layoutGen}|${mapKey(shown)}`;
+  }
+
   async simulate(shown, cx) {
-    const key = mapKey(shown);
+    const key = this.mapKeyOf(shown);
     if (this.mapCache?.key === key || this.laying === key) return;
     this.laying = key;
     const sim = forceSeed(shown);
@@ -321,7 +358,7 @@ export class Graph {
       }
       forceStep(sim, it);
     }
-    this.mapCache = forceDone(sim);
+    this.mapCache = { ...forceDone(sim), key, ids: mapKey(shown) };
     this.laying = null;
     cx.notify();
   }
@@ -329,12 +366,13 @@ export class Graph {
   relayout(cx) {
     if (this.mode !== "map" || !this.nodes) return;
     const shown = this.shown();
-    if (this.mapCache?.key === mapKey(shown)) return;
+    if (this.mapCache?.key === this.mapKeyOf(shown)) return;
     cx.spawn((cx) => this.simulate(shown, cx));
   }
 
   mapView(t, shown, rel, lit, z) {
-    if (this.mapCache?.key !== mapKey(shown)) return div().p(18).text_color(t.dim).child("Laying out…");
+    // The last layout of these ids stays drawn while the next one is made.
+    if (this.mapCache?.ids !== mapKey(shown)) return div().p(18).text_color(t.dim).child("Laying out…");
     const m = this.mapCache;
     this.size.map = { w: m.width, h: m.height };
     const dim = (id) => lit && !lit.has(id);

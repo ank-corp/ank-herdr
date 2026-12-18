@@ -8,6 +8,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, shared, setShared, openOverlay, run, panes, spaces, props, notify } from "herdr";
 import { statusView } from "./lib/adapters.js";
 import { acceptGate, acceptCommand, acceptOutcome } from "./lib/accept.js";
+import { keepShow, cachedShow } from "./lib/showcache.js";
 import {
   ENTITY_KEY, readerView, ago, readerSelection, isNewSelection, shownTab, readerPane, statusPill, kindLabel, firstTab, isProposal,
 } from "./lib/reader.js";
@@ -40,23 +41,45 @@ export class Reader {
     this.named = null;
   }
 
+  // A show another view already read is drawn at once (ADR-ff77), then
+  // replaced by this one's own; if ank could not even start, it stays.
   load(sel) {
     this.loaded = sel;
     this.data = null;
-    this.cx.spawn(async (cx) => {
-      const [r, st] = await Promise.all([
-        exec(sel.ank, ["show", sel.id, "--json"], { cwd: sel.root }).catch(() => null),
-        exec(sel.ank, ["status", "--json"], { cwd: sel.root }).catch(() => null),
-      ]);
-      if (this.loaded !== sel) return;
-      try { this.gate = acceptGate(statusView(st?.stdout ?? "")); } catch (e) { this.gate = { enabled: false, reason: message(e, "ank status unreadable") }; }
+    const kept = cachedShow(localStorage, sel.root, sel.id);
+    if (kept) {
       try {
-        this.data = readerView(r?.stdout ?? "");
+        this.data = readerView(kept);
         this.tab = firstTab(this.data);
         this.rename(this.data.title ?? sel.id);
-      } catch (e) {
-        this.data = { error: (r?.stderr || message(e, "ank show failed")).trim() };
+      } catch {
+        this.data = null;
       }
+    }
+    const drawn = Boolean(this.data);
+    // ank status only gates Accept, so it runs for a proposal only (ADR-ff77):
+    // beside the show when the kept one says so, else once the show says so.
+    const status = () => exec(sel.ank, ["status", "--json"], { cwd: sel.root }).catch(() => null);
+    this.cx.spawn(async (cx) => {
+      const early = drawn && isProposal(this.data);
+      const [r, st0] = await Promise.all([
+        exec(sel.ank, ["show", sel.id, "--json"], { cwd: sel.root }).catch(() => null),
+        early ? status() : null,
+      ]);
+      if (this.loaded !== sel) return;
+      try {
+        this.data = readerView(r?.stdout ?? "");
+        if (!drawn) this.tab = firstTab(this.data); // a tab picked meanwhile stays
+        this.rename(this.data.title ?? sel.id);
+        keepShow(localStorage, sel.root, sel.id, r.stdout);
+      } catch (e) {
+        if (!(drawn && !r)) this.data = { error: (r?.stderr || message(e, "ank show failed")).trim() };
+      }
+      cx.notify();
+      if (!this.data || this.data.error || !isProposal(this.data)) return void (this.gate = null);
+      const st = st0 ?? (await status());
+      if (this.loaded !== sel) return;
+      try { this.gate = acceptGate(statusView(st?.stdout ?? "")); } catch (e) { this.gate = { enabled: false, reason: message(e, "ank status unreadable") }; }
       cx.notify();
     });
   }

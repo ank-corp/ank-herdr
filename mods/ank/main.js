@@ -5,18 +5,23 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
-import { IncompatibleContract, statusView, openTasksView, reviewView, contextView } from "./lib/adapters.js";
-import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS } from "./lib/repo.js";
-import { READS as SECTION_READS } from "./lib/sections.js";
+import { IncompatibleContract, statusView, openTasksView, proposedView, contextView } from "./lib/adapters.js";
+import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS, keepResolution, cachedResolution, folderKey } from "./lib/repo.js";
+import { flight, takeOff, land, once } from "./lib/flight.js";
+import { mapLimit } from "./lib/pool.js";
+import { SHOW_LIMIT } from "./lib/graph.js";
+import { READS as SECTION_READS, PROPOSED_READ, NO_PROPOSALS, queueOwed } from "./lib/sections.js";
 import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate } from "./lib/accept.js";
 import { panelGroups, LAPSED_TIP } from "./lib/groups.js";
 import { agentFor } from "./lib/agent.js";
 import { ago } from "./lib/reader.js";
-import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
+import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds, newlyHeld } from "./lib/panel.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 import { RECENT_FIND, recentEntities, recentFeed, feedDays } from "./lib/recent.js";
 import { searchArgs, searchResults } from "./lib/search.js";
+import { SNAPSHOT_KEY, storeSnapshot, restoreSnapshot } from "./lib/snapshot.js";
+import { keepShow } from "./lib/showcache.js";
 import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
 import { Graph } from "./graph.js";
@@ -26,8 +31,10 @@ import { Notifier } from "./notifier.js";
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // No constraints and no blocked_by tree: only the reads the four groups use.
-const READS = [...SECTION_READS.filter((r) => r.key === "open" || r.key === "review"), CLAIMABLE_READ];
-const ADAPT = { open: openTasksView, review: reviewView, ready: contextView };
+// The queue's read (PROPOSED_READ) is not among them: it follows status, and
+// only when status counts a queue (ADR-ff77).
+const READS = [...SECTION_READS.filter((r) => r.key === "open"), CLAIMABLE_READ];
+const ADAPT = { open: openTasksView, ready: contextView };
 
 // The focused terminal's folder, or null when it is a mod pane or on another
 // machine (watchFolder watches this machine only).
@@ -62,6 +69,11 @@ export default class Ank extends View {
     this.status = null;
     this.views = {};
     this.latest = {}; // task id -> its last log entry
+    this.stale = false; // what is drawn is the last known state, not yet read again
+    this.restored = null; // the repo drawn from its last known state at start, until verified
+    this.resolved = new Map(); // focused folders resolved to a repo this session (keepResolution)
+    this.probing = new Map(); // folder -> the ank status and git run under way there
+    this.searchFlight = flight(); // one ank find in flight, one more owed
     this.error = null;
     this.watches = [];
     this.loading = false;
@@ -179,18 +191,61 @@ export default class Ank extends View {
 
   // The repo stored by the last run, re-read through ank; focus that has found
   // a repo meanwhile wins (ADR-2df9).
+  // ank status then git in a folder, as resolveRepo takes them: a folder
+  // resolved to a repo this session is not asked again, and two asks of one
+  // folder at once (restore and follow at start) share one run (ADR-ff77).
+  probeFolder(cwd) {
+    const hit = cachedResolution(this.resolved, cwd);
+    if (hit) return Promise.resolve(hit);
+    return once(this.probing, folderKey(cwd), async () => {
+      const ank = await run(this.ank, ["status", "--json"], cwd);
+      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+      keepResolution(this.resolved, cwd, { ank, git });
+      return { ank, git };
+    });
+  }
+
+  // Its last known state is drawn at once, watched, then verified (ADR-ff77):
+  // a stored repo that is no longer one is dropped.
   restore() {
     const root = storedRoot(localStorage.getItem(STORE_KEY));
     if (!root) return;
+    const last = restoreSnapshot(localStorage.getItem(SNAPSHOT_KEY), root);
+    if (last && !this.repo) {
+      this.repo = last.repo;
+      this.restored = last.repo;
+      this.state = "repo";
+      this.folder = root;
+      this.apply(last);
+      this.watch(this.cx);
+    }
     this.cx.spawn(async (cx) => {
-      const ank = await run(this.ank, ["status", "--json"], root);
-      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, root) : null;
-      const repo = restoredRepo({ current: this.repo, root, ank, git });
-      if (repo && !this.repo) {
+      const { ank, git } = await this.probeFolder(root);
+      const drawn = this.restored !== null && this.repo === this.restored;
+      const repo = restoredRepo({ current: drawn ? null : this.repo, root, ank, git });
+      this.restored = null;
+      if (repo && (!this.repo || drawn)) {
         this.folder = root;
         await this.show(repo, cx);
+      } else if (!repo && drawn) {
+        this.repo = null;
+        this.status = null;
+        this.views = {};
+        this.latest = {};
+        this.stale = false;
+        this.state = "empty";
+        this.watch(cx);
+        cx.notify();
       }
     });
+  }
+
+  // Draws a last known state (restoreSnapshot), marked stale until read again.
+  apply(last) {
+    this.status = last.status;
+    this.views = last.views;
+    this.latest = last.latest;
+    this.stale = true;
   }
 
   // Shows `repo`, rewatches and stores it when it is another one, and reloads.
@@ -204,6 +259,10 @@ export default class Ank extends View {
       this.latest = {};
       this.feed = null;
       this.results = null;
+      this.stale = false;
+      this.restored = null;
+      const last = restoreSnapshot(localStorage.getItem(SNAPSHOT_KEY), repo.root);
+      if (last) this.apply(last);
       this.watch(cx);
       localStorage.setItem(STORE_KEY, storeValue(repo));
     }
@@ -256,19 +315,24 @@ export default class Ank extends View {
     });
   }
 
+  // A folder resolved this session runs neither ank status nor git again, and
+  // a focus that keeps the repo shown reads nothing: its watches keep it fresh
+  // (ADR-5468, ADR-ff77).
   follow(cwd) {
     this.cwd = cwd;
     this.cx.spawn(async (cx) => {
-      const ank = cwd ? await run(this.ank, ["status", "--json"], cwd) : null;
-      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+      const { ank, git } = cwd ? await this.probeFolder(cwd) : { ank: null, git: null };
       if (cwd !== this.cwd) return; // focus moved on while ank answered
       const next = resolveRepo({ cwd, last: this.repo, ank, git });
       this.state = next.state;
       this.found = next.found ?? null;
+      const current = this.status && !this.stale;
       if (next.state === "repo") {
         this.folder = cwd;
+        if (sameRepo(next.repo, this.repo) && current) return cx.notify();
         return this.show(next.repo, cx);
       }
+      if (current && next.state === "kept") return cx.notify();
       await this.reload(cx);
     });
   }
@@ -311,7 +375,8 @@ export default class Ank extends View {
   }
 
   // One round of ank reads at a time; events that land meanwhile owe one more.
-  // The claimed tasks' shows give In progress its last log lines.
+  // The claimed tasks' shows give In progress its last log lines; the queue is
+  // read beside them, only when status counts one.
   async reload(cx) {
     if (this.loading) {
       this.dirty = true;
@@ -323,10 +388,15 @@ export default class Ank extends View {
         this.dirty = false;
         const repo = this.repo;
         if (!repo) break;
+        // The claims the last round knew have their shows started with status;
+        // only the ones status newly reports wait for it (ADR-ff77).
+        const known = heldIds(this.status);
         const [out, ...rest] = await Promise.all([
           run(this.ank, ["status", "--json"], repo.root),
           ...READS.map((r) => run(this.ank, r.args, repo.root)),
+          ...known.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
         ]);
+        const early = rest.splice(READS.length);
         if (repo !== this.repo) continue;
         try {
           this.status = out ? statusView(out.stdout) : null;
@@ -335,16 +405,36 @@ export default class Ank extends View {
           READS.forEach((r, i) => {
             if (rest[i]) views[r.key] = ADAPT[r.key](rest[i].stdout);
           });
-          this.views = views;
           const held = heldIds(this.status);
-          const shows = await Promise.all(held.map((id) => run(this.ank, ["show", id, "--json"], repo.root)));
+          const owed = queueOwed(this.status);
+          const late = newlyHeld(known, this.status);
+          const [proposed, ...lateShows] = await Promise.all([
+            owed ? run(this.ank, PROPOSED_READ.args, repo.root) : null,
+            ...late.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
+          ]);
           if (repo !== this.repo) continue;
+          const showOf = new Map([...known.map((id, i) => [id, early[i]]), ...late.map((id, i) => [id, lateShows[i]])]);
+          const shows = held.map((id) => showOf.get(id));
+          if (!owed) views.review = NO_PROPOSALS;
+          else if (proposed) views.review = proposedView(proposed.stdout);
+          this.views = views;
           const latest = {};
           held.forEach((id, i) => {
             const last = lastLog(shows[i]?.stdout);
             if (last) latest[id] = last;
+            keepShow(localStorage, repo.root, id, shows[i]?.stdout); // the reader opens it at once
           });
           this.latest = latest;
+          this.stale = false;
+          // The notifier diffs this same round: the repo shown is read once (ADR-ff77).
+          this.notifier?.feed(repo, { status: out, open: rest[READS.findIndex((r) => r.key === "open")], review: owed ? proposed : null });
+          // Kept for the next time this repo is shown (ADR-ff77).
+          const got = Object.fromEntries(READS.map((r, i) => [r.key, rest[i]?.stdout ?? null]));
+          try {
+            localStorage.setItem(SNAPSHOT_KEY, storeSnapshot(localStorage.getItem(SNAPSHOT_KEY), repo, {
+              status: out?.stdout ?? null, open: got.open, ready: got.ready, review: owed ? proposed?.stdout ?? null : null, latest,
+            }, Date.now()) ?? "");
+          } catch {}
           if (this.status && this.state === "incompatible") this.state = "repo";
         } catch (e) {
           if (!(e instanceof IncompatibleContract)) throw e;
@@ -384,8 +474,9 @@ export default class Ank extends View {
             if (!(e instanceof IncompatibleContract)) throw e;
             entities = [];
           }
-          const shows = await Promise.all(entities.map((e) => run(this.ank, ["show", e.id, "--json"], repo.root)));
+          const shows = await mapLimit(entities, SHOW_LIMIT, (e) => run(this.ank, ["show", e.id, "--json"], repo.root));
           if (repo !== this.repo) continue;
+          entities.forEach((e, i) => keepShow(localStorage, repo.root, e.id, shows[i]?.stdout));
           this.feed = recentFeed(entities, shows.map((s) => s?.stdout ?? null));
         } while (this.feedDirty);
       } finally {
@@ -395,25 +486,35 @@ export default class Ank extends View {
     });
   }
 
-  // The search: ank find <query> --json on each change of the input.
+  // The search: ank find <query> --json, one in flight; the keystrokes typed
+  // meanwhile owe one more, run for the latest query when it lands (ADR-ff77).
   find(cx) {
-    const args = searchArgs(this.query);
-    if (!args) {
+    if (!searchArgs(this.query)) {
       this.results = null;
       return cx.notify();
     }
-    const repo = this.repo;
-    if (!repo) return;
+    if (!this.repo) return;
+    if (!takeOff(this.searchFlight)) return;
     this.cx.spawn(async (cx) => {
-      const r = await run(this.ank, args, repo.root);
-      if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) return; // the query moved on
       try {
-        this.results = searchResults(r?.stdout ?? "");
+        do {
+          const args = searchArgs(this.query);
+          const repo = this.repo;
+          if (!args || !repo) continue;
+          const r = await run(this.ank, args, repo.root);
+          if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) continue; // the query moved on: one more is owed
+          try {
+            this.results = searchResults(r?.stdout ?? "");
+          } catch (e) {
+            if (!(e instanceof IncompatibleContract)) throw e;
+            this.results = [];
+          }
+          cx.notify();
+        } while (land(this.searchFlight));
       } catch (e) {
-        if (!(e instanceof IncompatibleContract)) throw e;
-        this.results = [];
+        this.searchFlight = flight(); // never stuck in flight
+        throw e;
       }
-      cx.notify();
     });
   }
 
@@ -435,6 +536,9 @@ export default class Ank extends View {
     return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().child("ank"))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.repo ? repoName(this.repo.root) : ""))
+      // The last known state is drawn until a read lands: a discreet spinner says so.
+      .when(this.stale, (el) => el.child(div().id("ank-stale").flex_none().tooltip("Refreshing")
+        .child(svg(ICON("spinner")).size(11).text_color(t.dim).spin(900))))
       .when(Boolean(pill), (el) => el.child(div().id("ank-health").flex_none().px(5).py(1).rounded(4).border_1().cursor_pointer()
         .border_color(pill.faults ? t.blocked + "66" : t.border).text_size(10).text_color(pill.faults ? t.blocked : t.muted)
         .hover((s) => s.bg(t.hover)).tooltip("Corpus health")

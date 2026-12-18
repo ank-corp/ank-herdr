@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { statusView, openTasksView, reviewView } from "../mods/ank/lib/adapters.js";
+import { statusView, openTasksView, proposedView } from "../mods/ank/lib/adapters.js";
 import { panelSnapshot, announcements } from "../mods/ank/lib/notify.js";
 
 const fixture = (path) => readFileSync(new URL(`./fixtures/${path}`, import.meta.url), "utf8");
@@ -65,7 +65,7 @@ test("notify: from the fixtures, the empty corpus then the full one: the proposa
   const read = (dir, status) => ({
     status: statusView(fixture(`${dir}/${status}`)),
     open: openTasksView(fixture(`${dir}/find-open.json`)),
-    review: reviewView(fixture(`${dir}/review.json`)),
+    review: proposedView(fixture(`${dir}/find-proposed.json`)),
   });
   const out = announcements(panelSnapshot(read("empty", "status.json")), panelSnapshot(read("full", "status.json")));
   assert.deepEqual(

@@ -79,3 +79,22 @@ export function touches(paths, dir) {
     return n === d || n.startsWith(`${d}/`) || n === parent;
   });
 }
+
+// The focused folders resolved to a repo this session, so a focus coming back
+// to one runs neither ank status nor git again (ADR-ff77). Only a resolution
+// to a repo is kept: a folder in none is asked again, ank init may come. A
+// Map of folder -> { ank, git }, the oldest dropped past RESOLVED_MAX.
+export const RESOLVED_MAX = 64;
+
+export function keepResolution(cache, cwd, { ank, git } = {}) {
+  if (!cwd || resolveRepo({ cwd, last: null, ank, git }).state !== "repo") return;
+  const key = norm(cwd);
+  cache.delete(key);
+  cache.set(key, { ank, git });
+  while (cache.size > RESOLVED_MAX) cache.delete(cache.keys().next().value);
+}
+
+export const cachedResolution = (cache, cwd) => (cwd ? cache.get(norm(cwd)) ?? null : null);
+
+// One spelling per folder, as the resolution cache keys it.
+export const folderKey = (cwd) => norm(String(cwd ?? ""));

@@ -8,7 +8,8 @@ import { exec, notify, terminals, theme, watchFolder } from "herdr";
 import { GIT_ARGS, parentDir, touches, corpusChanges } from "./lib/repo.js";
 import { terminalCwds } from "./lib/pick.js";
 import { announcements } from "./lib/notify.js";
-import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot } from "./lib/notifier.js";
+import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals, fedByPanel } from "./lib/notifier.js";
+import { PROPOSED_READ } from "./lib/sections.js";
 
 const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => null);
 
@@ -22,6 +23,16 @@ export class Notifier {
     this.said = {}; // group + id -> the phase last said, so worktrees of one repo say a change once
     this.signature = null; // the terminal cwds and the repo shown the set was last built from
     this.generation = 0;
+    this.fed = null; // { key, results }: the panel's last round of reads
+  }
+
+  // The panel's round of reads for the repo it shows ({ status, open, review }
+  // as NOTIFY_READS and PROPOSED_READ give them): that repo is never read here.
+  feed(repo, results) {
+    const key = repoKey(repo.root);
+    this.fed = { key, results };
+    const entry = this.entries.get(key);
+    if (entry) this.digest(entry, results);
   }
 
   // Cheap when nothing moved: the set is rebuilt only when the terminal cwds or
@@ -60,7 +71,10 @@ export class Notifier {
     const entry = { repo, group: repoGroup(repo), snapshot: null, watches: [], alive: true, loading: false, dirty: false };
     this.entries.set(repoKey(repo.root), entry);
     this.cx.spawn(async () => {
-      await this.read(entry);
+      // The repo the panel shows starts from the panel's last read, if any.
+      const fed = this.fed?.key === repoKey(repo.root) ? this.fed.results : null;
+      if (fed) this.digest(entry, fed);
+      else if (!fedByPanel(repo.root, this.shown())) await this.read(entry);
       for (const dir of repo.watch) this.cx.spawn(() => this.loop(entry, dir));
     });
   }
@@ -91,8 +105,25 @@ export class Notifier {
         if (!touches(paths, dir)) continue;
       }
       // A batch of only .ank/index.db* is an ank read hearing itself.
-      if (entry.alive && corpusChanges(paths).length) await this.read(entry);
+      if (!entry.alive || !corpusChanges(paths).length) continue;
+      if (fedByPanel(entry.repo.root, this.shown())) continue; // the panel reads it and feeds us
+      await this.read(entry);
     }
+  }
+
+  // One round of reads (or the panel's, fed) diffed against the last snapshot,
+  // and the news said. A failed or foreign read keeps the last snapshot.
+  digest(entry, results) {
+    if (!entry.alive) return;
+    const now = readSnapshot(results);
+    if (!now) return;
+    const before = entry.snapshot;
+    entry.snapshot = now;
+    // The first read of a repo says nothing: announcements(null, now) is empty.
+    const { out, last } = fresh(this.said, entry.group, announcements(before, now));
+    this.said = last;
+    const background = theme()?.background;
+    for (const a of out) notify(notice(a, { root: entry.repo.root, ank: this.ank, background, at: Date.now() }));
   }
 
   // One read at a time per repo; events landing meanwhile owe one more.
@@ -110,15 +141,12 @@ export class Notifier {
         if (!entry.alive) return;
         const results = {};
         NOTIFY_READS.forEach((r, i) => (results[r.key] = outs[i]));
-        const now = readSnapshot(results);
-        if (!now) continue; // a failed or foreign read: keep the last snapshot
-        const before = entry.snapshot;
-        entry.snapshot = now;
-        // The first read of a repo says nothing: announcements(null, now) is empty.
-        const { out, last } = fresh(this.said, entry.group, announcements(before, now));
-        this.said = last;
-        const background = theme()?.background;
-        for (const a of out) notify(notice(a, { root, ank: this.ank, background, at: Date.now() }));
+        // The queue only when status counts one: ank review never runs (ADR-ff77).
+        if (owesProposals(results.status)) {
+          results.review = await run(this.ank, PROPOSED_READ.args, root);
+          if (!entry.alive) return;
+        }
+        this.digest(entry, results);
       } while (entry.dirty && entry.alive);
     } finally {
       entry.loading = false;

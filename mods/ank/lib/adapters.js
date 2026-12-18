@@ -69,15 +69,12 @@ export function openTasksView(stdout) {
   };
 }
 
-// `ank review --json`
-export function reviewView(stdout) {
-  const r = accept(stdout, "review");
-  return {
-    proposed: list(r.proposed).map((p) => ({ id: p.id, title: p.title })),
-    dead: r.dead ?? 0,
-    faults: r.faults ?? 0,
-    signals: r.signals ?? 0,
-  };
+// `ank find --status proposed --type adr --type spec --json`: the ratification
+// queue, ADRs and specs waiting for a person, in find's order. The panel never
+// runs ank review, which costs several times any other read (ADR-ff77).
+export function proposedView(stdout) {
+  const f = accept(stdout, "find");
+  return { proposed: list(f.results).map((r) => ({ id: r.id, title: r.title })) };
 }
 
 // `ank graph --json`, as a forest: each task hangs under every task blocking it,

@@ -4,7 +4,8 @@
 // payload. Pure: no herdr, gpui-kit or gpui-base import (ADR-5872);
 // ../notifier.js runs ank and git, watches folders and calls notify().
 import { resolveRepo, repoName } from "./repo.js";
-import { statusView, openTasksView, reviewView } from "./adapters.js";
+import { statusView, openTasksView, proposedView } from "./adapters.js";
+import { NO_PROPOSALS, queueOwed } from "./sections.js";
 import { panelSnapshot } from "./notify.js";
 import { anchorFor } from "./anchor.js";
 
@@ -31,6 +32,11 @@ export function watchSet(shown, probes) {
   }
   return out;
 }
+
+// Whether the repo at `root` is the one the panel shows: its reads are fed by
+// the panel's own round, so a corpus change runs one round of ank reads for
+// it, not two (ADR-ff77).
+export const fedByPanel = (root, shown) => Boolean(shown?.root) && repoKey(root) === repoKey(shown.root);
 
 // From the keys watched now and the set wanted, the repos to start watching
 // and the keys whose watches are cancelled.
@@ -80,23 +86,37 @@ export function notice(a, { root, ank, background, at }) {
   };
 }
 
-// What one read of a repo runs, in its root (ADR-98bd).
+// What one read of a repo runs, in its root (ADR-98bd); the queue's read,
+// PROPOSED_READ, follows only when status counts a queue (owesProposals), and
+// ank review never runs (ADR-ff77).
 export const NOTIFY_READS = [
   { key: "status", args: ["status", "--json"] },
   { key: "open", args: ["find", "--status", "open", "--json"] },
-  { key: "review", args: ["review", "--json"] },
 ];
 
-// The snapshot of one read from the results of NOTIFY_READS ({ code, stdout,
-// stderr } by key, null where the program could not start); null when a read
-// is missing or speaks another contract, so no diff is made against it.
+// Whether a read owes the queue's read: its status result counts a queue.
+// An unreadable status owes nothing, readSnapshot refusing it anyway.
+export function owesProposals(status) {
+  try {
+    return queueOwed(statusView(status?.stdout ?? ""));
+  } catch {
+    return false;
+  }
+}
+
+// The snapshot of one read from the results of NOTIFY_READS and, when status
+// counts a queue, of PROPOSED_READ under "review" ({ code, stdout, stderr } by
+// key, null where the program could not start); null when a read is missing or
+// speaks another contract, so no diff is made against it.
 export function readSnapshot(results) {
   try {
     if (NOTIFY_READS.some((r) => !results?.[r.key])) return null;
+    const status = statusView(results.status.stdout);
+    if (queueOwed(status) && !results.review) return null;
     return panelSnapshot({
-      status: statusView(results.status.stdout),
+      status,
       open: openTasksView(results.open.stdout),
-      review: reviewView(results.review.stdout),
+      review: queueOwed(status) ? proposedView(results.review.stdout) : NO_PROPOSALS,
     });
   } catch {
     return null;

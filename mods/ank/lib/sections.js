@@ -72,7 +72,14 @@ export function sections(views) {
 // the repo root for repo-wide views, the focused folder for context.
 export const READS = [
   { key: "open", args: ["find", "--status", "open", "--json"], at: "root" },
-  { key: "review", args: ["review", "--json"], at: "root" },
+  { key: "review", args: ["find", "--status", "proposed", "--type", "adr", "--type", "spec", "--json"], at: "root" },
   { key: "graph", args: ["graph", "--json"], at: "root" },
   { key: "context", args: ["context", ".", "--json"], at: "folder" },
 ];
+
+// The ratification queue's read, under the key the queue's view model goes by.
+// It runs only when `ank status --json` counts a queue (queueOwed): with none
+// the queue is NO_PROPOSALS and no process is started (ADR-ff77).
+export const PROPOSED_READ = READS.find((r) => r.key === "review");
+export const NO_PROPOSALS = Object.freeze({ proposed: Object.freeze([]) });
+export const queueOwed = (status) => (status?.queue ?? 0) > 0;

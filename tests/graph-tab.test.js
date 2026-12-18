@@ -48,7 +48,7 @@ test("graph tab: its watches are cancelled when the tab closes", () => {
 
 test("graph tab: reads only through ank --json, writes nothing (ADR-98bd, ADR-c5e7)", () => {
   const execs = [...graph.matchAll(/run\(\[([^\]]*)\]\)/g)].map((m) => m[1]);
-  assert.deepEqual(execs, ['"find", "", "--json"', '"show", e.id, "--json"', '"graph", "--json"']);
+  assert.deepEqual(execs, ['"find", "", "--json"', '"graph", "--json"', '"show", id, "--json"']);
   assert.doesNotMatch(graph, /"(accept|reject|claim|done|release|log|close|amend|check)"/);
 });
 
@@ -70,4 +70,15 @@ test("graph tab: main.js routes props().graph and opens the tab from a button le
   assert.match(main, /command\("tab\.new", \{ name: graphTabName\(this\.repo\.root\), mod: MOD, props: \{ graph: true, root: this\.repo\.root, ank: this\.ank \} \}\)/);
   assert.match(main, /svg\("mods\/ank\/graph\.svg"\)/);
   for (const icon of ["graph", "fit", "anchor"]) assert.ok(existsSync(new URL(`../mods/ank/${icon}.svg`, import.meta.url)), icon);
+});
+
+test("graph tab: draws from find and graph first, then shows through the pool, 8 at a time (ADR-ff77)", () => {
+  const load = graph.slice(graph.indexOf("  load(cx) {"), graph.indexOf("  rename() {"));
+  assert.doesNotMatch(load, /Promise\.all\(wanted\.map/, "never one show per entity at once");
+  assert.match(load, /Promise\.all\(\[run\(\["find", "", "--json"\]\), run\(\["graph", "--json"\]\)\]\)/);
+  assert.match(load, /refreshPlan\(/);
+  assert.match(load, /mapLimit\(plan\.show, SHOW_LIMIT,/);
+  const drawn = load.indexOf("this.nodes = "), pooled = load.indexOf("mapLimit(");
+  assert.ok(drawn > 0 && drawn < pooled, "the nodes are drawn before any show is started");
+  assert.ok(load.slice(drawn, pooled).includes("cx.notify()"), "and a frame is asked for before the shows");
 });

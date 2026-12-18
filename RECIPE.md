@@ -157,7 +157,11 @@ Title and body:
   `ank status --json` there. Inside an ank repo it shows that repo; outside
   any, on another machine or on a mod pane, it keeps the last repo shown.
   With none yet: "Focus a terminal inside an ank repository, or pick one
-  above." under the chooser. "Reading…" while the first reads run.
+  above." under the chooser. "Reading…" while the first reads run. A folder
+  found in a repo once is not asked again in the session, and a focus that
+  keeps the repo shown, or leaves for a folder in none, reads nothing: the
+  watches keep the card fresh (ADR-ff77). At start the stored root and the
+  focused folder go through one probe, so one folder is never asked twice.
 - **Chooser.** The folder button, or no repo to show, opens it. Each open
   terminal folder on this machine is asked with `ank status --json`; the
   distinct repos are listed, the shown one left out, and asked again when the
@@ -167,14 +171,25 @@ Title and body:
 - **Remembered.** The root shown, followed or picked, is stored in
   `localStorage` (`repo`: `{"root": ...}`) and shown again at the next start
   if ank still answers there, unless focus found a repo first.
+- **Drawn at once.** After each reload the card stores what it read, per
+  repo, in `localStorage` (`ank.panel.last`: the accepted `--json` stdout of
+  status, open tasks, context and the queue, and the claims' last logs; 8
+  repos at most). At start, and whenever it shows a repo again, it draws that
+  state before any ank read returns, with a small spinner after the repo name
+  ("Refreshing") until its first reload lands (ADR-ff77). A stored contract it
+  cannot read is ignored; a stored repo ank no longer answers in is dropped.
 - **Refreshes on change, never on a timer.** It watches the repo's `.ank/`
   and the common git dir's `refs/ank`. Any claim, log, done or ratification,
   by anyone, reloads the card; a batch holding only `.ank/index.db*` is
   ignored. One round of reads at a time; changes landing meanwhile owe one
   more. Recent and a search are read again after each reload while open.
-- **Groups.** Needs you is `ank review`'s proposed list. In progress is the
+- **Groups.** Needs you is the proposed ADRs and specs, from `ank find
+  --status proposed --type adr --type spec`, run only when `ank status` counts
+  a queue; the panel never runs `ank review`, which costs several times any
+  other read (ADR-ff77). In progress is the
   claims of `ank status` (the reader's own and `elsewhere`), each with the
-  newest log entry of its `ank show`, plus the lapsed claims, which only
+  newest log entry of its `ank show` (the shows of the claims the last round
+  knew start with status, only new claims wait for it), plus the lapsed claims, which only
   `ank context` reports ("in_progress expired:<holder>"). Ready and Blocked split
   `ank find --status open` on what `ank context` at the root judges ready.
   Clicking the Blocked header folds and unfolds it.
@@ -194,7 +209,12 @@ Title and body:
   in `shared("ank.entity")`; the reader of the shown tab follows it, and when
   there is none a new one splits off to the right. A Blocked by or Unblocks
   link moves the reader and pushes the back stack. It reads `ank show <id>
-  --json` and `ank status --json`.
+  --json`, and `ank status --json` only for a proposal, whose Accept it
+  gates (ADR-ff77). Every show the graph, Recent, the panel
+  or the reader accepted is kept in `localStorage` (`ank.show.<root>|<id>`,
+  200 at most, the least recently kept dropped first): the reader draws a
+  kept one as soon as the entity is selected, then its own show replaces it
+  (ADR-ff77).
 - **Accept** (review dialog, or the reader's footer; Enter in the dialog):
   runs `ank accept <id>` in the repo root, on any branch. The button reads
   "Accepting…"; the outcome is a notification, "Accepted <id>" with ank's
@@ -209,16 +229,23 @@ Title and body:
   check" in the repo root: `pwsh -NoExit -Command "ank check"` on Windows,
   else `sh -c 'ank check; exec "${SHELL:-sh}"'`, so the shell stays open on
   what it listed. The mod never runs `ank check` itself: it writes.
-- **Search** runs `ank find <query> --json` at each change of the input;
-  closing it clears the query and the results.
+- **Search** runs `ank find <query> --json` as the input changes, one at a
+  time: the keystrokes typed while one runs owe one more, run for the latest
+  query when it lands, with no timer (ADR-ff77). Closing it clears the query
+  and the results.
 - **Recent** runs `ank find "" --json`, then `ank show --json` on the 25
-  newest entities by creation, and lists the 60 newest entries of their logs
+  newest entities by creation, 8 at a time, and lists the 60 newest entries of their logs
   and records, only while Recent is open.
 - **Graph tab.** The header's graph button opens it with `tab.new` (mod
   `ank`, props `{graph, root, ank}`). It reads `ank find "" --json` (tasks,
-  ADRs and specs, not archived, superseded or rejected), `ank show --json`
-  on each and `ank graph --json` for the blocked_by edges, and reads again on
-  each change in `.ank/`. `binds` joins a decision to each task whose scope
+  ADRs and specs, not archived, superseded or rejected) and `ank graph
+  --json` for the blocked_by edges, and draws the cards from them at once;
+  then `ank show --json` fills each card's scope, rule, criterion, holder and
+  logs, at most 8 shows at a time (ADR-ff77). It reads again on each change
+  in `.ank/`, showing again only the entities whose find row moved, the tasks
+  in progress, and the open or in progress tasks when a new LOG id appeared;
+  the others keep their last show. The Map lays out again once the shows
+  have landed, the last layout staying drawn meanwhile. `binds` joins a decision to each task whose scope
   overlaps its own. The view is remembered (`localStorage`
   `ank.graph.view`).
   - Click selects (a drag never does): the blocked_by chain up and down, the
@@ -236,12 +263,15 @@ Title and body:
 - **Notifications.** The card keeps a set of repos: the one shown and every
   ank repo under an open terminal's folder on this machine, rebuilt when the
   terminal folders or the repo shown change. Each is read once silently
-  (`ank status`, `ank find --status open`, `ank review`, all `--json`), then
+  (`ank status`, `ank find --status open`, and the proposals' `ank find` when
+  status counts a queue, all `--json`), then
   read again on each change in its `.ank/` or `refs/ank`, and the difference
   is announced: a new proposal, a new claim, a claim gone (done, or handed
   back when the task is open again). Worktrees of one repo share `refs/ank`,
   so a change is said once per common git dir. Clicking the toast splits a
-  reader on the entity.
+  reader on the entity. The repo the card shows is never read by the
+  notifier: the card feeds it each round of its own reads, so a change there
+  runs one round of ank reads, not two (ADR-ff77).
 - **The ank toggle** shows or hides the layout block `ank`
   (`layout.show`/`layout.hide`); it is drawn only when the layout has that
   block.
@@ -284,8 +314,11 @@ Title and body:
     review lines, the health text, `checkCommand`.
   - `reader.js`: `readerView` from `ank show --json`, `ago`, the selection.
   - `recent.js`, `search.js`: the Recent feed and the search results.
-  - `graph.js`: the graph's reads, filters, light set, Flow and Board
-    layouts, camera, force steps.
+  - `graph.js`: the graph's reads and which shows a reload owes, filters,
+    light set, Flow and Board layouts, camera, force steps.
+  - `pool.js`: `mapLimit`, the bounded pool per-entity shows go through.
+  - `snapshot.js`, `showcache.js`: the panel's last known state per repo,
+    and the shows the views share.
   - `notify.js`, `notifier.js`, `anchor.js`: snapshots and announcements,
     the watched set, dedupe, the toast payload and its anchor.
   - `pick.js`: the chooser's candidates, a pick's outcome, the stored repo.
@@ -300,8 +333,9 @@ Title and body:
   root unless said:
   - `ank status --json`, also in the focused folder, the stored root, a
     picked folder and each open terminal's folder;
-  - `ank find --status open --json`, `ank review --json`, `ank context
-    --json`;
+  - `ank find --status open --json`, `ank context --json`, and `ank find
+    --status proposed --type adr --type spec --json` when status counts a
+    queue; never `ank review`;
   - `ank show <id> --json`: claimed tasks, the reader, the review dialog,
     Recent and the graph;
   - `ank find "" --json` (Recent, graph), `ank find <query> --json`
