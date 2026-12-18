@@ -18,6 +18,7 @@ import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, store
 import { RECENT_FIND, recentEntities, recentFeed, feedDays } from "./lib/recent.js";
 import { searchArgs, searchResults } from "./lib/search.js";
 import { SNAPSHOT_KEY, storeSnapshot, restoreSnapshot } from "./lib/snapshot.js";
+import { keepShow } from "./lib/showcache.js";
 import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
 import { Graph } from "./graph.js";
@@ -389,6 +390,7 @@ export default class Ank extends View {
           held.forEach((id, i) => {
             const last = lastLog(shows[i]?.stdout);
             if (last) latest[id] = last;
+            keepShow(localStorage, repo.root, id, shows[i]?.stdout); // the reader opens it at once
           });
           this.latest = latest;
           this.stale = false;
@@ -440,6 +442,7 @@ export default class Ank extends View {
           }
           const shows = await Promise.all(entities.map((e) => run(this.ank, ["show", e.id, "--json"], repo.root)));
           if (repo !== this.repo) continue;
+          entities.forEach((e, i) => keepShow(localStorage, repo.root, e.id, shows[i]?.stdout));
           this.feed = recentFeed(entities, shows.map((s) => s?.stdout ?? null));
         } while (this.feedDirty);
       } finally {

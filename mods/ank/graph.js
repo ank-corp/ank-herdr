@@ -19,6 +19,7 @@ import {
   SHOW_LIMIT, rowSig, logIds, baseNode, keptNode, refreshPlan,
 } from "./lib/graph.js";
 import { mapLimit } from "./lib/pool.js";
+import { keepShow } from "./lib/showcache.js";
 
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -157,6 +158,7 @@ export class Graph {
               const e = byId.get(id);
               const shown = Boolean(r && r.code === 0 && r.stdout);
               const n = shown ? graphNode(e, r.stdout, edges) : null;
+              if (shown) keepShow(localStorage, root, id, r.stdout); // the reader opens it at once
               // A failed show keeps the last details and is owed again (shown: false).
               this.details.set(id, { sig: rowSig(e), node: n ?? this.details.get(id)?.node ?? null, shown });
               if (n) this.nodes = this.nodes.map((x) => (x.id === id ? n : x));

@@ -8,6 +8,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, shared, setShared, openOverlay, run, panes, spaces, props, notify } from "herdr";
 import { statusView } from "./lib/adapters.js";
 import { acceptGate, acceptCommand, acceptOutcome } from "./lib/accept.js";
+import { keepShow, cachedShow } from "./lib/showcache.js";
 import {
   ENTITY_KEY, readerView, ago, readerSelection, isNewSelection, shownTab, readerPane, statusPill, kindLabel, firstTab, isProposal,
 } from "./lib/reader.js";
@@ -40,9 +41,22 @@ export class Reader {
     this.named = null;
   }
 
+  // A show another view already read is drawn at once (ADR-ff77), then
+  // replaced by this one's own; if ank could not even start, it stays.
   load(sel) {
     this.loaded = sel;
     this.data = null;
+    const kept = cachedShow(localStorage, sel.root, sel.id);
+    if (kept) {
+      try {
+        this.data = readerView(kept);
+        this.tab = firstTab(this.data);
+        this.rename(this.data.title ?? sel.id);
+      } catch {
+        this.data = null;
+      }
+    }
+    const drawn = Boolean(this.data);
     this.cx.spawn(async (cx) => {
       const [r, st] = await Promise.all([
         exec(sel.ank, ["show", sel.id, "--json"], { cwd: sel.root }).catch(() => null),
@@ -52,10 +66,11 @@ export class Reader {
       try { this.gate = acceptGate(statusView(st?.stdout ?? "")); } catch (e) { this.gate = { enabled: false, reason: message(e, "ank status unreadable") }; }
       try {
         this.data = readerView(r?.stdout ?? "");
-        this.tab = firstTab(this.data);
+        if (!drawn) this.tab = firstTab(this.data); // a tab picked meanwhile stays
         this.rename(this.data.title ?? sel.id);
+        keepShow(localStorage, sel.root, sel.id, r.stdout);
       } catch (e) {
-        this.data = { error: (r?.stderr || message(e, "ank show failed")).trim() };
+        if (!(drawn && !r)) this.data = { error: (r?.stderr || message(e, "ank show failed")).trim() };
       }
       cx.notify();
     });

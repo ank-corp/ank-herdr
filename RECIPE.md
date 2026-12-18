@@ -204,7 +204,11 @@ Title and body:
   in `shared("ank.entity")`; the reader of the shown tab follows it, and when
   there is none a new one splits off to the right. A Blocked by or Unblocks
   link moves the reader and pushes the back stack. It reads `ank show <id>
-  --json` and `ank status --json`.
+  --json` and `ank status --json`. Every show the graph, Recent, the panel
+  or the reader accepted is kept in `localStorage` (`ank.show.<root>|<id>`,
+  200 at most, the least recently kept dropped first): the reader draws a
+  kept one as soon as the entity is selected, then its own show replaces it
+  (ADR-ff77).
 - **Accept** (review dialog, or the reader's footer; Enter in the dialog):
   runs `ank accept <id>` in the repo root, on any branch. The button reads
   "Accepting…"; the outcome is a notification, "Accepted <id>" with ank's
@@ -303,6 +307,8 @@ Title and body:
   - `graph.js`: the graph's reads and which shows a reload owes, filters,
     light set, Flow and Board layouts, camera, force steps.
   - `pool.js`: `mapLimit`, the bounded pool per-entity shows go through.
+  - `snapshot.js`, `showcache.js`: the panel's last known state per repo,
+    and the shows the views share.
   - `notify.js`, `notifier.js`, `anchor.js`: snapshots and announcements,
     the watched set, dedupe, the toast payload and its anchor.
   - `pick.js`: the chooser's candidates, a pick's outcome, the stored repo.
