@@ -157,7 +157,10 @@ Title and body:
   `ank status --json` there. Inside an ank repo it shows that repo; outside
   any, on another machine or on a mod pane, it keeps the last repo shown.
   With none yet: "Focus a terminal inside an ank repository, or pick one
-  above." under the chooser. "Reading…" while the first reads run.
+  above." under the chooser. "Reading…" while the first reads run. A folder
+  found in a repo once is not asked again in the session, and a focus that
+  keeps the repo shown, or leaves for a folder in none, reads nothing: the
+  watches keep the card fresh (ADR-ff77).
 - **Chooser.** The folder button, or no repo to show, opens it. Each open
   terminal folder on this machine is asked with `ank status --json`; the
   distinct repos are listed, the shown one left out, and asked again when the
@@ -223,8 +226,10 @@ Title and body:
   check" in the repo root: `pwsh -NoExit -Command "ank check"` on Windows,
   else `sh -c 'ank check; exec "${SHELL:-sh}"'`, so the shell stays open on
   what it listed. The mod never runs `ank check` itself: it writes.
-- **Search** runs `ank find <query> --json` at each change of the input;
-  closing it clears the query and the results.
+- **Search** runs `ank find <query> --json` as the input changes, one at a
+  time: the keystrokes typed while one runs owe one more, run for the latest
+  query when it lands, with no timer (ADR-ff77). Closing it clears the query
+  and the results.
 - **Recent** runs `ank find "" --json`, then `ank show --json` on the 25
   newest entities by creation, and lists the 60 newest entries of their logs
   and records, only while Recent is open.

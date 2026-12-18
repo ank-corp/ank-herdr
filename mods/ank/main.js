@@ -6,7 +6,8 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
 import { IncompatibleContract, statusView, openTasksView, proposedView, contextView } from "./lib/adapters.js";
-import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS } from "./lib/repo.js";
+import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS, keepResolution, cachedResolution } from "./lib/repo.js";
+import { flight, takeOff, land } from "./lib/flight.js";
 import { READS as SECTION_READS, PROPOSED_READ, NO_PROPOSALS, queueOwed } from "./lib/sections.js";
 import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate } from "./lib/accept.js";
@@ -68,6 +69,8 @@ export default class Ank extends View {
     this.latest = {}; // task id -> its last log entry
     this.stale = false; // what is drawn is the last known state, not yet read again
     this.restored = null; // the repo drawn from its last known state at start, until verified
+    this.resolved = new Map(); // focused folders resolved to a repo this session (keepResolution)
+    this.searchFlight = flight(); // one ank find in flight, one more owed
     this.error = null;
     this.watches = [];
     this.loading = false;
@@ -296,19 +299,27 @@ export default class Ank extends View {
     });
   }
 
+  // A folder resolved this session runs neither ank status nor git again, and
+  // a focus that keeps the repo shown reads nothing: its watches keep it fresh
+  // (ADR-5468, ADR-ff77).
   follow(cwd) {
     this.cwd = cwd;
     this.cx.spawn(async (cx) => {
-      const ank = cwd ? await run(this.ank, ["status", "--json"], cwd) : null;
-      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+      const hit = cachedResolution(this.resolved, cwd);
+      const ank = hit ? hit.ank : cwd ? await run(this.ank, ["status", "--json"], cwd) : null;
+      const git = hit ? hit.git : ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
       if (cwd !== this.cwd) return; // focus moved on while ank answered
+      keepResolution(this.resolved, cwd, { ank, git });
       const next = resolveRepo({ cwd, last: this.repo, ank, git });
       this.state = next.state;
       this.found = next.found ?? null;
+      const current = this.status && !this.stale;
       if (next.state === "repo") {
         this.folder = cwd;
+        if (sameRepo(next.repo, this.repo) && current) return cx.notify();
         return this.show(next.repo, cx);
       }
+      if (current && next.state === "kept") return cx.notify();
       await this.reload(cx);
     });
   }
@@ -454,25 +465,35 @@ export default class Ank extends View {
     });
   }
 
-  // The search: ank find <query> --json on each change of the input.
+  // The search: ank find <query> --json, one in flight; the keystrokes typed
+  // meanwhile owe one more, run for the latest query when it lands (ADR-ff77).
   find(cx) {
-    const args = searchArgs(this.query);
-    if (!args) {
+    if (!searchArgs(this.query)) {
       this.results = null;
       return cx.notify();
     }
-    const repo = this.repo;
-    if (!repo) return;
+    if (!this.repo) return;
+    if (!takeOff(this.searchFlight)) return;
     this.cx.spawn(async (cx) => {
-      const r = await run(this.ank, args, repo.root);
-      if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) return; // the query moved on
       try {
-        this.results = searchResults(r?.stdout ?? "");
+        do {
+          const args = searchArgs(this.query);
+          const repo = this.repo;
+          if (!args || !repo) continue;
+          const r = await run(this.ank, args, repo.root);
+          if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) continue; // the query moved on: one more is owed
+          try {
+            this.results = searchResults(r?.stdout ?? "");
+          } catch (e) {
+            if (!(e instanceof IncompatibleContract)) throw e;
+            this.results = [];
+          }
+          cx.notify();
+        } while (land(this.searchFlight));
       } catch (e) {
-        if (!(e instanceof IncompatibleContract)) throw e;
-        this.results = [];
+        this.searchFlight = flight(); // never stuck in flight
+        throw e;
       }
-      cx.notify();
     });
   }
 
