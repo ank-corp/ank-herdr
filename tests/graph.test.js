@@ -7,6 +7,7 @@ import {
   relations, lightSet, flowLayout, boardColumns, boardSize, zoomAt, fitCamera, wheelZoom, isDrag, mapKey, forceSeed,
   forceStep, forceDone, forceLayout, MAP_ITERATIONS, ZMIN, ZMAX, W, COL, PAD, statusChip, kindTone, cardLine, logCount,
   selectionLine, filterCount, graphTabName, DEFAULT_STATES,
+  SHOW_LIMIT, rowSig, logIds, baseNode, refreshPlan, keptNode,
 } from "../mods/ank/lib/graph.js";
 import { IncompatibleContract } from "../mods/ank/lib/adapters.js";
 
@@ -226,4 +227,78 @@ test("graph: chips, lines and the selection bar", () => {
   assert.equal(selectionLine(B, rel, null), "waits on 1 · bound by 1 decision");
   assert.equal(selectionLine({ ...A, last: { message: "x" } }, rel, "5m"), "starts now · bound by 1 decision · last log 5m ago");
   assert.equal(selectionLine(ADR, rel, null), "binds 2 tasks");
+});
+
+// ---- progressive and incremental reads (ADR-ff77) ----
+
+const findOut = (results) => JSON.stringify({ contract: 1, corpus: "c", total: results.length, results });
+const row = (id, kind, status, title = id, state = status) => ({ id, kind, status, state, title, created: "2026-12-01T00:00:00Z", archived: false });
+
+test("graph reads: shows go 8 at a time", () => {
+  assert.equal(SHOW_LIMIT, 8);
+});
+
+test("graph reads: the LOG ids find listed, sorted; entities alone list none", () => {
+  const out = findOut([row("LOG-2", "log", ""), row("TASK-a", "task", "open"), row("LOG-1", "log", "")]);
+  assert.deepEqual(logIds(out), ["LOG-1", "LOG-2"]);
+  assert.deepEqual(logIds(findOut([row("TASK-a", "task", "open")])), []);
+  assert.throws(() => logIds('{"contract":2}'), IncompatibleContract);
+});
+
+test("graph reads: a find row's signature is its status, state and title", () => {
+  const a = row("TASK-a", "task", "in_progress", "A", "claimed:x");
+  assert.equal(rowSig(a), rowSig({ ...a }));
+  assert.notEqual(rowSig(a), rowSig({ ...a, state: "claimed:y" }));
+  assert.notEqual(rowSig(a), rowSig({ ...a, title: "B" }));
+  assert.notEqual(rowSig(a), rowSig({ ...a, status: "done" }));
+});
+
+test("graph reads: a node drawn before its show, from find and the graph's edges", () => {
+  const n = baseNode(row("TASK-b", "task", "open", "Pay"), new Map([["TASK-b", ["TASK-a"]]]));
+  assert.deepEqual(n, {
+    id: "TASK-b", kind: "task", status: "open", title: "Pay", created: "2026-12-01T00:00:00Z",
+    scope: [], blockedBy: ["TASK-a"], rule: null, criterion: null, holder: null, logs: 0, last: null,
+    text: "task-b pay", pending: true,
+  });
+  assert.deepEqual(baseNode(row("ADR-x", "adr", "accepted"), new Map()).blockedBy, []);
+});
+
+test("graph reads: a kept node takes find's status and title and the graph's edges, and keeps its details", () => {
+  const before = { ...node("TASK-b", { scope: ["api/**"], blockedBy: ["TASK-a"], logs: 2, rule: null }), created: null };
+  const n = keptNode(before, row("TASK-b", "task", "in_progress", "TASK-b"), new Map([["TASK-b", ["TASK-z"]]]));
+  assert.equal(n.status, "in_progress");
+  assert.deepEqual(n.scope, ["api/**"]);
+  assert.equal(n.logs, 2);
+  assert.deepEqual(n.blockedBy, ["TASK-z"]);
+  assert.deepEqual(keptNode(before, row("TASK-b", "task", "open"), new Map()).blockedBy, ["TASK-a"], "no edge read: the last ones");
+});
+
+const prev = (entries, { failed = [] } = {}) => new Map(entries.map((e) => [e.id, { sig: rowSig(e), node: node(e.id), shown: !failed.includes(e.id) }]));
+
+test("graph reads: the first load shows every entity", () => {
+  const entries = [row("TASK-a", "task", "open"), row("ADR-x", "adr", "accepted")];
+  const plan = refreshPlan({ entries, previous: new Map(), logsChanged: false });
+  assert.deepEqual(plan.show, ["TASK-a", "ADR-x"]);
+  assert.deepEqual([...plan.reuse.keys()], []);
+});
+
+test("graph reads: a reload shows the changed rows and the tasks in progress, and keeps the rest", () => {
+  const before = [row("TASK-a", "task", "open"), row("TASK-b", "task", "in_progress", "B", "claimed:x"), row("TASK-d", "task", "done"), row("ADR-x", "adr", "proposed")];
+  const now = [row("TASK-a", "task", "open"), row("TASK-b", "task", "in_progress", "B", "claimed:x"), row("TASK-d", "task", "done"), row("ADR-x", "adr", "accepted"), row("TASK-n", "task", "open")];
+  const plan = refreshPlan({ entries: now, previous: prev(before), logsChanged: false });
+  assert.deepEqual(plan.show, ["TASK-b", "ADR-x", "TASK-n"]);
+  assert.deepEqual([...plan.reuse.keys()], ["TASK-a", "TASK-d"]);
+});
+
+test("graph reads: a new LOG id shows the open and in progress tasks again, never the done ones or the decisions", () => {
+  const rows = [row("TASK-a", "task", "open"), row("TASK-b", "task", "in_progress"), row("TASK-d", "task", "done"), row("ADR-x", "adr", "accepted")];
+  const plan = refreshPlan({ entries: rows, previous: prev(rows), logsChanged: true });
+  assert.deepEqual(plan.show, ["TASK-a", "TASK-b"]);
+  assert.deepEqual([...plan.reuse.keys()], ["TASK-d", "ADR-x"]);
+});
+
+test("graph reads: a show that failed is tried again", () => {
+  const rows = [row("TASK-d", "task", "done"), row("ADR-x", "adr", "accepted")];
+  const plan = refreshPlan({ entries: rows, previous: prev(rows, { failed: ["ADR-x"] }), logsChanged: false });
+  assert.deepEqual(plan.show, ["ADR-x"]);
 });

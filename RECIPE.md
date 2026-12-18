@@ -219,9 +219,14 @@ Title and body:
   and records, only while Recent is open.
 - **Graph tab.** The header's graph button opens it with `tab.new` (mod
   `ank`, props `{graph, root, ank}`). It reads `ank find "" --json` (tasks,
-  ADRs and specs, not archived, superseded or rejected), `ank show --json`
-  on each and `ank graph --json` for the blocked_by edges, and reads again on
-  each change in `.ank/`. `binds` joins a decision to each task whose scope
+  ADRs and specs, not archived, superseded or rejected) and `ank graph
+  --json` for the blocked_by edges, and draws the cards from them at once;
+  then `ank show --json` fills each card's scope, rule, criterion, holder and
+  logs, at most 8 shows at a time (ADR-ff77). It reads again on each change
+  in `.ank/`, showing again only the entities whose find row moved, the tasks
+  in progress, and the open or in progress tasks when a new LOG id appeared;
+  the others keep their last show. The Map lays out again once the shows
+  have landed, the last layout staying drawn meanwhile. `binds` joins a decision to each task whose scope
   overlaps its own. The view is remembered (`localStorage`
   `ank.graph.view`).
   - Click selects (a drag never does): the blocked_by chain up and down, the
@@ -288,8 +293,9 @@ Title and body:
     review lines, the health text, `checkCommand`.
   - `reader.js`: `readerView` from `ank show --json`, `ago`, the selection.
   - `recent.js`, `search.js`: the Recent feed and the search results.
-  - `graph.js`: the graph's reads, filters, light set, Flow and Board
-    layouts, camera, force steps.
+  - `graph.js`: the graph's reads and which shows a reload owes, filters,
+    light set, Flow and Board layouts, camera, force steps.
+  - `pool.js`: `mapLimit`, the bounded pool per-entity shows go through.
   - `notify.js`, `notifier.js`, `anchor.js`: snapshots and announcements,
     the watched set, dedupe, the toast payload and its anchor.
   - `pick.js`: the chooser's candidates, a pick's outcome, the stored repo.

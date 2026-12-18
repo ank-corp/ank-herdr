@@ -83,6 +83,54 @@ export function graphNode(entry, showStdout, edges) {
   };
 }
 
+// ---- progressive and incremental reads (ADR-ff77) ----
+
+// At most this many ank show at a time. Measured on a 12-core Windows
+// workstation, 48 shows: 4 at a time 62 s, 8 at a time 39 s, 16 37 s, all at
+// once 37-45 s; 8 keeps the unbounded total and leaves room for the panel.
+export const SHOW_LIMIT = 8;
+
+// What a find row says that a show would follow: when it moved, the show is owed again.
+export const rowSig = (e) => [e?.status ?? "", e?.state ?? "", e?.title ?? ""].join("\n");
+
+// The LOG ids `ank find "" --json` listed, sorted: a new one means a log
+// entry landed somewhere, and find does not say on what.
+export const logIds = (stdout) => list(accept(stdout, "find").results).filter((e) => e.kind === "log").map((e) => e.id).sort();
+
+// A node drawn before its show returns: what find and the graph's edges say.
+export function baseNode(entry, edges) {
+  return {
+    id: entry.id, kind: entry.kind, status: entry.status, title: entry.title ?? entry.id, created: entry.created ?? null,
+    scope: [], blockedBy: edges?.get(entry.id) ?? [], rule: null, criterion: null, holder: null, logs: 0, last: null,
+    text: [entry.id, entry.title].filter(Boolean).join(" ").toLowerCase(), pending: true,
+  };
+}
+
+// A node whose details are kept from an earlier show: find's status and
+// title, the graph's edges when it read them, the rest as it was.
+export function keptNode(before, entry, edges) {
+  return { ...before, kind: entry.kind, status: entry.status, title: entry.title ?? entry.id, blockedBy: edges?.get(entry.id) ?? before.blockedBy };
+}
+
+// Which entities a reload shows again: the new ones, those whose earlier show
+// failed, those whose find row moved, the tasks in progress, and, when a new
+// LOG id appeared (logsChanged), the open and in progress tasks. `previous` is
+// id -> { sig, node, shown }. Returns { show: [id], reuse: Map id -> entry }.
+export function refreshPlan({ entries, previous, logsChanged }) {
+  const show = [];
+  const reuse = new Map();
+  for (const e of list(entries)) {
+    const p = previous?.get(e.id);
+    const task = e.kind === "task";
+    const owed = !p || !p.shown || p.sig !== rowSig(e)
+      || (task && e.status === "in_progress")
+      || (logsChanged && task && ["open", "in_progress"].includes(e.status));
+    if (owed) show.push(e.id);
+    else reuse.set(e.id, p);
+  }
+  return { show, reuse };
+}
+
 // The first four hex digits of an id, as the panel shows them.
 export const short = (id) => String(id).replace(/^([A-Z]+-[0-9a-f]{4})[0-9a-f]*$/, "$1");
 
