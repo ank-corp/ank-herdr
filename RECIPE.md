@@ -188,7 +188,8 @@ Title and body:
   a queue; the panel never runs `ank review`, which costs several times any
   other read (ADR-ff77). In progress is the
   claims of `ank status` (the reader's own and `elsewhere`), each with the
-  newest log entry of its `ank show`, plus the lapsed claims, which only
+  newest log entry of its `ank show` (the shows of the claims the last round
+  knew start with status, only new claims wait for it), plus the lapsed claims, which only
   `ank context` reports ("in_progress expired:<holder>"). Ready and Blocked split
   `ank find --status open` on what `ank context` at the root judges ready.
   Clicking the Blocked header folds and unfolds it.

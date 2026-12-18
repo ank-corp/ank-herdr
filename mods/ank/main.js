@@ -16,7 +16,7 @@ import { acceptGate } from "./lib/accept.js";
 import { panelGroups, LAPSED_TIP } from "./lib/groups.js";
 import { agentFor } from "./lib/agent.js";
 import { ago } from "./lib/reader.js";
-import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "./lib/panel.js";
+import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds, newlyHeld } from "./lib/panel.js";
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 import { RECENT_FIND, recentEntities, recentFeed, feedDays } from "./lib/recent.js";
 import { searchArgs, searchResults } from "./lib/search.js";
@@ -388,10 +388,15 @@ export default class Ank extends View {
         this.dirty = false;
         const repo = this.repo;
         if (!repo) break;
+        // The claims the last round knew have their shows started with status;
+        // only the ones status newly reports wait for it (ADR-ff77).
+        const known = heldIds(this.status);
         const [out, ...rest] = await Promise.all([
           run(this.ank, ["status", "--json"], repo.root),
           ...READS.map((r) => run(this.ank, r.args, repo.root)),
+          ...known.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
         ]);
+        const early = rest.splice(READS.length);
         if (repo !== this.repo) continue;
         try {
           this.status = out ? statusView(out.stdout) : null;
@@ -402,11 +407,14 @@ export default class Ank extends View {
           });
           const held = heldIds(this.status);
           const owed = queueOwed(this.status);
-          const [proposed, ...shows] = await Promise.all([
+          const late = newlyHeld(known, this.status);
+          const [proposed, ...lateShows] = await Promise.all([
             owed ? run(this.ank, PROPOSED_READ.args, repo.root) : null,
-            ...held.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
+            ...late.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
           ]);
           if (repo !== this.repo) continue;
+          const showOf = new Map([...known.map((id, i) => [id, early[i]]), ...late.map((id, i) => [id, lateShows[i]])]);
+          const shows = held.map((id) => showOf.get(id));
           if (!owed) views.review = NO_PROPOSALS;
           else if (proposed) views.review = proposedView(proposed.stdout);
           this.views = views;

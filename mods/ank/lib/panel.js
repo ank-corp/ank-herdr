@@ -50,3 +50,11 @@ export function goCommand(agent) {
 export function heldIds(status) {
   return [...(status?.elsewhere ?? []).map((c) => c.id), status?.claim?.id].filter(Boolean);
 }
+
+// The claims `status` reports that the round before did not know (`known`,
+// its heldIds): their shows start once status lands, the known ones' with it
+// (ADR-ff77).
+export function newlyHeld(known, status) {
+  const before = new Set(known ?? []);
+  return heldIds(status).filter((id) => !before.has(id));
+}

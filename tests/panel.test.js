@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { statusView } from "../mods/ank/lib/adapters.js";
-import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } from "../mods/ank/lib/panel.js";
+import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds, newlyHeld } from "../mods/ank/lib/panel.js";
 
 const fixture = (path) => readFileSync(new URL(`./fixtures/${path}`, import.meta.url), "utf8");
 
@@ -67,4 +67,21 @@ test("heldIds: the claims elsewhere, then the reader's own", () => {
   assert.deepEqual(heldIds(s), ["TASK-96815ca5ecd3"]);
   assert.deepEqual(heldIds({ elsewhere: [{ id: "A" }], claim: { id: "B" } }), ["A", "B"]);
   assert.deepEqual(heldIds(null), []);
+});
+
+test("newlyHeld: the claims status reports that the round before did not know, in status order", () => {
+  const now = { elsewhere: [{ id: "A" }, { id: "C" }], claim: { id: "B" } };
+  assert.deepEqual(newlyHeld(["A", "Z"], now), ["C", "B"]);
+  assert.deepEqual(newlyHeld(["A", "B", "C"], now), []);
+  assert.deepEqual(newlyHeld([], null), []);
+});
+
+const mainSrc = readFileSync(new URL("../mods/ank/main.js", import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\/.*$/gm, "");
+
+test("reload: the shows of the claims known before start with status, the new ones after it (ADR-ff77)", () => {
+  const reload = mainSrc.slice(mainSrc.indexOf("  async reload(cx) {"), mainSrc.indexOf("  loadRecent(cx) {"));
+  assert.match(reload, /const known = heldIds\(this\.status\);/);
+  assert.match(reload, /await Promise\.all\(\[\s*run\(this\.ank, \["status", "--json"\], repo\.root\),\s*\.\.\.READS\.map\(.*?\)\),\s*\.\.\.known\.map\(/);
+  assert.match(reload, /const late = newlyHeld\(known, this\.status\);/);
+  assert.match(reload, /\.\.\.late\.map\(/);
 });
