@@ -25,3 +25,14 @@ export function land(f) {
   f.running = false;
   return false;
 }
+
+// One run per key at a time: asks of `key` while start() runs share its
+// promise; once it settles, resolved or rejected, the next ask runs again.
+export function once(inflight, key, start) {
+  if (inflight.has(key)) return inflight.get(key);
+  const p = Promise.resolve()
+    .then(start)
+    .finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}

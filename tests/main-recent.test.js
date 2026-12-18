@@ -25,7 +25,7 @@ test("recent: one find and the shows of recentEntities, only while Recent is ope
   assert.equal(load.match(/run\(/g).length, 2);
   assert.match(load, /RECENT_FIND\.args/);
   assert.match(load, /recentEntities\(/);
-  assert.match(load, /entities\.map\(\(e\) => run\(this\.ank, \["show", e\.id, "--json"\]/);
+  assert.match(load, /mapLimit\(entities, SHOW_LIMIT, \(e\) => run\(this\.ank, \["show", e\.id, "--json"\]/);
   assert.match(load, /recentFeed\(/);
   assert.match(load, /this\.mode !== "recent"/);
 });

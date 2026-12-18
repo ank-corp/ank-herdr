@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { flight, takeOff, land } from "../mods/ank/lib/flight.js";
+import { flight, takeOff, land, once } from "../mods/ank/lib/flight.js";
 import { resolveRepo, keepResolution, cachedResolution, RESOLVED_MAX } from "../mods/ank/lib/repo.js";
 import { CONTRACT } from "../mods/ank/lib/version.js";
 
@@ -47,7 +47,7 @@ test("focus: the cache is bounded, the oldest folder dropped first", () => {
   assert.ok(cachedResolution(cache, `C:/r${RESOLVED_MAX}`));
 });
 
-const main = readFileSync(new URL("../mods/ank/main.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
+const main = readFileSync(new URL("../mods/ank/main.js", import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\/.*$/gm, "");
 const body = (name) => main.slice(main.indexOf(`  ${name}(`), main.indexOf("\n  }\n", main.indexOf(`  ${name}(`)));
 
 test("search: one ank find in flight, one more when it lands if the query moved", () => {
@@ -58,8 +58,46 @@ test("search: one ank find in flight, one more when it lands if the query moved"
 });
 
 test("focus: a folder already resolved runs neither ank status nor git again", () => {
-  const follow = body("follow");
-  const hit = follow.indexOf("cachedResolution(this.resolved, cwd)"), probe = follow.indexOf('["status", "--json"]');
-  assert.ok(hit > 0 && hit < probe, "the cache is asked before ank runs");
-  assert.match(follow, /keepResolution\(this\.resolved, cwd, \{ ank, git \}\)/);
+  const probe = body("probeFolder");
+  const hit = probe.indexOf("cachedResolution(this.resolved, cwd)"), ran = probe.indexOf('["status", "--json"]');
+  assert.ok(hit > 0 && hit < ran, "the cache is asked before ank runs");
+  assert.match(probe, /keepResolution\(this\.resolved, cwd, \{ ank, git \}\)/);
+  assert.match(probe, /once\(this\.probing, /, "two asks of one folder at once share one run");
+  assert.match(body("follow"), /await this\.probeFolder\(cwd\)/);
+});
+
+test("start: restore and follow ask a folder through the same probe, never ank status twice for it", () => {
+  assert.match(body("restore"), /await this\.probeFolder\(root\)/);
+  for (const name of ["restore", "follow"]) assert.doesNotMatch(body(name), /\["status", "--json"\]/, name);
+});
+
+test("once: asks of one key while it runs share its promise; settled, the next ask runs again", async () => {
+  const inflight = new Map();
+  let runs = 0;
+  const start = async () => { runs++; await new Promise((r) => setImmediate(r)); return runs; };
+  const [a, b] = await Promise.all([once(inflight, "k", start), once(inflight, "k", start)]);
+  assert.deepEqual([a, b, runs], [1, 1, 1]);
+  assert.equal(inflight.size, 0);
+  assert.equal(await once(inflight, "k", start), 2);
+  await assert.rejects(once(inflight, "x", async () => { throw new Error("no"); }));
+  assert.equal(inflight.size, 0, "a rejection frees the key too");
+});
+
+const reader = readFileSync(new URL("../mods/ank/reader.js", import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\/.*$/gm, "");
+
+test("reader: ank status runs only for a proposal, the one entity it gates", () => {
+  const load = reader.slice(reader.indexOf("  load(sel) {"), reader.indexOf("  rename(name) {"));
+  assert.equal(load.match(/\["status", "--json"\]/g).length, 1, "one status, wrapped in status()");
+  assert.match(load, /const status = \(\) => exec\(sel\.ank, \["status", "--json"\]/);
+  const calls = [...load.matchAll(/status\(\)/g)].map((m) => m.index);
+  assert.equal(calls.length, 2);
+  assert.match(load, /const early = drawn && isProposal\(this\.data\);[\s\S]*early \? status\(\) : null/);
+  const guard = load.indexOf("!isProposal(this.data)) return");
+  assert.ok(guard > 0 && guard < calls[1], "the late status runs only past the proposal guard");
+});
+
+test("Recent: its shows go through the pool, 8 at a time", () => {
+  const recent = body("loadRecent");
+  assert.match(recent, /mapLimit\(entities, SHOW_LIMIT, /);
+  assert.doesNotMatch(recent, /Promise\.all\(entities\.map/);
 });

@@ -6,8 +6,10 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
 import { IncompatibleContract, statusView, openTasksView, proposedView, contextView } from "./lib/adapters.js";
-import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS, keepResolution, cachedResolution } from "./lib/repo.js";
-import { flight, takeOff, land } from "./lib/flight.js";
+import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS, keepResolution, cachedResolution, folderKey } from "./lib/repo.js";
+import { flight, takeOff, land, once } from "./lib/flight.js";
+import { mapLimit } from "./lib/pool.js";
+import { SHOW_LIMIT } from "./lib/graph.js";
 import { READS as SECTION_READS, PROPOSED_READ, NO_PROPOSALS, queueOwed } from "./lib/sections.js";
 import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate } from "./lib/accept.js";
@@ -70,6 +72,7 @@ export default class Ank extends View {
     this.stale = false; // what is drawn is the last known state, not yet read again
     this.restored = null; // the repo drawn from its last known state at start, until verified
     this.resolved = new Map(); // focused folders resolved to a repo this session (keepResolution)
+    this.probing = new Map(); // folder -> the ank status and git run under way there
     this.searchFlight = flight(); // one ank find in flight, one more owed
     this.error = null;
     this.watches = [];
@@ -188,6 +191,20 @@ export default class Ank extends View {
 
   // The repo stored by the last run, re-read through ank; focus that has found
   // a repo meanwhile wins (ADR-2df9).
+  // ank status then git in a folder, as resolveRepo takes them: a folder
+  // resolved to a repo this session is not asked again, and two asks of one
+  // folder at once (restore and follow at start) share one run (ADR-ff77).
+  probeFolder(cwd) {
+    const hit = cachedResolution(this.resolved, cwd);
+    if (hit) return Promise.resolve(hit);
+    return once(this.probing, folderKey(cwd), async () => {
+      const ank = await run(this.ank, ["status", "--json"], cwd);
+      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+      keepResolution(this.resolved, cwd, { ank, git });
+      return { ank, git };
+    });
+  }
+
   // Its last known state is drawn at once, watched, then verified (ADR-ff77):
   // a stored repo that is no longer one is dropped.
   restore() {
@@ -203,8 +220,7 @@ export default class Ank extends View {
       this.watch(this.cx);
     }
     this.cx.spawn(async (cx) => {
-      const ank = await run(this.ank, ["status", "--json"], root);
-      const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, root) : null;
+      const { ank, git } = await this.probeFolder(root);
       const drawn = this.restored !== null && this.repo === this.restored;
       const repo = restoredRepo({ current: drawn ? null : this.repo, root, ank, git });
       this.restored = null;
@@ -305,11 +321,8 @@ export default class Ank extends View {
   follow(cwd) {
     this.cwd = cwd;
     this.cx.spawn(async (cx) => {
-      const hit = cachedResolution(this.resolved, cwd);
-      const ank = hit ? hit.ank : cwd ? await run(this.ank, ["status", "--json"], cwd) : null;
-      const git = hit ? hit.git : ank && ank.code === 0 ? await run("git", GIT_ARGS, cwd) : null;
+      const { ank, git } = cwd ? await this.probeFolder(cwd) : { ank: null, git: null };
       if (cwd !== this.cwd) return; // focus moved on while ank answered
-      keepResolution(this.resolved, cwd, { ank, git });
       const next = resolveRepo({ cwd, last: this.repo, ank, git });
       this.state = next.state;
       this.found = next.found ?? null;
@@ -453,7 +466,7 @@ export default class Ank extends View {
             if (!(e instanceof IncompatibleContract)) throw e;
             entities = [];
           }
-          const shows = await Promise.all(entities.map((e) => run(this.ank, ["show", e.id, "--json"], repo.root)));
+          const shows = await mapLimit(entities, SHOW_LIMIT, (e) => run(this.ank, ["show", e.id, "--json"], repo.root));
           if (repo !== this.repo) continue;
           entities.forEach((e, i) => keepShow(localStorage, repo.root, e.id, shows[i]?.stdout));
           this.feed = recentFeed(entities, shows.map((s) => s?.stdout ?? null));

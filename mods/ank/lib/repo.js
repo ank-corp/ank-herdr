@@ -95,3 +95,6 @@ export function keepResolution(cache, cwd, { ank, git } = {}) {
 }
 
 export const cachedResolution = (cache, cwd) => (cwd ? cache.get(norm(cwd)) ?? null : null);
+
+// One spelling per folder, as the resolution cache keys it.
+export const folderKey = (cwd) => norm(String(cwd ?? ""));

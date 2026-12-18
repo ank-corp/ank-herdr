@@ -160,7 +160,8 @@ Title and body:
   above." under the chooser. "Reading…" while the first reads run. A folder
   found in a repo once is not asked again in the session, and a focus that
   keeps the repo shown, or leaves for a folder in none, reads nothing: the
-  watches keep the card fresh (ADR-ff77).
+  watches keep the card fresh (ADR-ff77). At start the stored root and the
+  focused folder go through one probe, so one folder is never asked twice.
 - **Chooser.** The folder button, or no repo to show, opens it. Each open
   terminal folder on this machine is asked with `ank status --json`; the
   distinct repos are listed, the shown one left out, and asked again when the
@@ -207,7 +208,8 @@ Title and body:
   in `shared("ank.entity")`; the reader of the shown tab follows it, and when
   there is none a new one splits off to the right. A Blocked by or Unblocks
   link moves the reader and pushes the back stack. It reads `ank show <id>
-  --json` and `ank status --json`. Every show the graph, Recent, the panel
+  --json`, and `ank status --json` only for a proposal, whose Accept it
+  gates (ADR-ff77). Every show the graph, Recent, the panel
   or the reader accepted is kept in `localStorage` (`ank.show.<root>|<id>`,
   200 at most, the least recently kept dropped first): the reader draws a
   kept one as soon as the entity is selected, then its own show replaces it
@@ -231,7 +233,7 @@ Title and body:
   query when it lands, with no timer (ADR-ff77). Closing it clears the query
   and the results.
 - **Recent** runs `ank find "" --json`, then `ank show --json` on the 25
-  newest entities by creation, and lists the 60 newest entries of their logs
+  newest entities by creation, 8 at a time, and lists the 60 newest entries of their logs
   and records, only while Recent is open.
 - **Graph tab.** The header's graph button opens it with `tab.new` (mod
   `ank`, props `{graph, root, ank}`). It reads `ank find "" --json` (tasks,
