@@ -261,7 +261,9 @@ Title and body:
   is announced: a new proposal, a new claim, a claim gone (done, or handed
   back when the task is open again). Worktrees of one repo share `refs/ank`,
   so a change is said once per common git dir. Clicking the toast splits a
-  reader on the entity.
+  reader on the entity. The repo the card shows is never read by the
+  notifier: the card feeds it each round of its own reads, so a change there
+  runs one round of ank reads, not two (ADR-ff77).
 - **The ank toggle** shows or hides the layout block `ank`
   (`layout.show`/`layout.hide`); it is drawn only when the layout has that
   block.

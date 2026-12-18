@@ -33,6 +33,11 @@ export function watchSet(shown, probes) {
   return out;
 }
 
+// Whether the repo at `root` is the one the panel shows: its reads are fed by
+// the panel's own round, so a corpus change runs one round of ank reads for
+// it, not two (ADR-ff77).
+export const fedByPanel = (root, shown) => Boolean(shown?.root) && repoKey(root) === repoKey(shown.root);
+
 // From the keys watched now and the set wanted, the repos to start watching
 // and the keys whose watches are cancelled.
 export function watchPlan(watched, repos) {

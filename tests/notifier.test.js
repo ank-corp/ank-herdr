@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals } from "../mods/ank/lib/notifier.js";
+import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals, fedByPanel } from "../mods/ank/lib/notifier.js";
 import { ANCHOR_LIGHT, ANCHOR_DARK } from "../mods/ank/lib/anchor.js";
 import { CONTRACT } from "../mods/ank/lib/version.js";
 
@@ -150,4 +150,22 @@ test("panel and notifier run no ank review (ADR-ff77)", () => {
     assert.match(code, /queueOwed\(|owesProposals\(/, `${file} reads the queue only when status counts one`);
     assert.match(code, /PROPOSED_READ\.args/, `${file} reads the queue with PROPOSED_READ`);
   }
+});
+
+test("notifier: the repo the panel shows is fed by the panel's reads, the others read their own (ADR-ff77)", () => {
+  assert.equal(fedByPanel("C:\\x\\shop", { root: "c:/x/shop/" }), true);
+  assert.equal(fedByPanel("C:/x/shop", { root: "C:/x/api" }), false);
+  assert.equal(fedByPanel("C:/x/shop", null), false);
+});
+
+test("notifier: the panel feeds it each round's reads; it reads only the repos the panel does not show", () => {
+  const main = source("main.js");
+  const reload = main.slice(main.indexOf("  async reload(cx) {"), main.indexOf("  loadRecent(cx) {"));
+  assert.match(reload, /this\.notifier\??\.feed\(repo, \{ status: out, open: rest\[/);
+  const notifier = source("notifier.js");
+  assert.match(notifier, /  feed\(repo, results\) \{/);
+  const loop = notifier.slice(notifier.indexOf("  async loop(entry, dir) {"), notifier.indexOf("  async read(entry) {"));
+  assert.match(loop, /if \(fedByPanel\(entry\.repo\.root, this\.shown\(\)\)\) continue;/);
+  const start = notifier.slice(notifier.indexOf("  start(repo) {"), notifier.indexOf("  async loop(entry, dir) {"));
+  assert.match(start, /this\.fed/, "a repo the panel already read starts from that read");
 });

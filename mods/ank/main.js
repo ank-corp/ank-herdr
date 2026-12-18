@@ -394,6 +394,8 @@ export default class Ank extends View {
           });
           this.latest = latest;
           this.stale = false;
+          // The notifier diffs this same round: the repo shown is read once (ADR-ff77).
+          this.notifier?.feed(repo, { status: out, open: rest[READS.findIndex((r) => r.key === "open")], review: owed ? proposed : null });
           // Kept for the next time this repo is shown (ADR-ff77).
           const got = Object.fromEntries(READS.map((r, i) => [r.key, rest[i]?.stdout ?? null]));
           try {
