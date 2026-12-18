@@ -5,9 +5,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
-import { IncompatibleContract, statusView, openTasksView, reviewView, contextView } from "./lib/adapters.js";
+import { IncompatibleContract, statusView, openTasksView, proposedView, contextView } from "./lib/adapters.js";
 import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS } from "./lib/repo.js";
-import { READS as SECTION_READS } from "./lib/sections.js";
+import { READS as SECTION_READS, PROPOSED_READ, NO_PROPOSALS, queueOwed } from "./lib/sections.js";
 import { installedAgents, startCommand, CLAIMABLE_READ } from "./lib/start.js";
 import { acceptGate } from "./lib/accept.js";
 import { panelGroups, LAPSED_TIP } from "./lib/groups.js";
@@ -26,8 +26,10 @@ import { Notifier } from "./notifier.js";
 const MOD = "ank";
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
 // No constraints and no blocked_by tree: only the reads the four groups use.
-const READS = [...SECTION_READS.filter((r) => r.key === "open" || r.key === "review"), CLAIMABLE_READ];
-const ADAPT = { open: openTasksView, review: reviewView, ready: contextView };
+// The queue's read (PROPOSED_READ) is not among them: it follows status, and
+// only when status counts a queue (ADR-ff77).
+const READS = [...SECTION_READS.filter((r) => r.key === "open"), CLAIMABLE_READ];
+const ADAPT = { open: openTasksView, ready: contextView };
 
 // The focused terminal's folder, or null when it is a mod pane or on another
 // machine (watchFolder watches this machine only).
@@ -311,7 +313,8 @@ export default class Ank extends View {
   }
 
   // One round of ank reads at a time; events that land meanwhile owe one more.
-  // The claimed tasks' shows give In progress its last log lines.
+  // The claimed tasks' shows give In progress its last log lines; the queue is
+  // read beside them, only when status counts one.
   async reload(cx) {
     if (this.loading) {
       this.dirty = true;
@@ -335,10 +338,16 @@ export default class Ank extends View {
           READS.forEach((r, i) => {
             if (rest[i]) views[r.key] = ADAPT[r.key](rest[i].stdout);
           });
-          this.views = views;
           const held = heldIds(this.status);
-          const shows = await Promise.all(held.map((id) => run(this.ank, ["show", id, "--json"], repo.root)));
+          const owed = queueOwed(this.status);
+          const [proposed, ...shows] = await Promise.all([
+            owed ? run(this.ank, PROPOSED_READ.args, repo.root) : null,
+            ...held.map((id) => run(this.ank, ["show", id, "--json"], repo.root)),
+          ]);
           if (repo !== this.repo) continue;
+          if (!owed) views.review = NO_PROPOSALS;
+          else if (proposed) views.review = proposedView(proposed.stdout);
+          this.views = views;
           const latest = {};
           held.forEach((id, i) => {
             const last = lastLog(shows[i]?.stdout);

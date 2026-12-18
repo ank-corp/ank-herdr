@@ -2,7 +2,13 @@
 // freshly initialised corpus, full/ from a throwaway corpus holding a done task,
 // a task claimed by fixture:b, a task blocked by it, an open task and a proposed
 // ADR; constraints/ is `ank context mods/ank/lib --json` in this repository;
-// lapsed/ from a corpus holding three tasks whose claims expired.
+// lapsed/ from a corpus holding three tasks whose claims expired. Each
+// find-proposed.json is the ank find --status proposed --json of its corpus,
+// written from the queue its recorded ank review --json listed (ADR-ff77: the
+// mod no longer runs review); its count is the status.json queue. Each
+// find-proposed.json is the ank find --status proposed --json of its corpus,
+// written from the queue its recorded ank review --json listed (ADR-ff77: the
+// mod no longer runs review); its count is the status.json queue.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,7 +16,7 @@ import {
   IncompatibleContract,
   statusView,
   openTasksView,
-  reviewView,
+  proposedView,
   graphView,
   contextView,
 } from "../mods/ank/lib/adapters.js";
@@ -78,17 +84,25 @@ test("find --status open: open and blocked tasks, not the claimed or the done on
   });
 });
 
-test("review: empty corpus", () => {
-  assert.deepEqual(reviewView(fixture("empty/review.json")), { proposed: [], dead: 0, faults: 0, signals: 1 });
+test("proposed: empty corpus, nothing waits", () => {
+  assert.deepEqual(proposedView(fixture("empty/find-proposed.json")), { proposed: [] });
 });
 
-test("review: the proposed ADR is in the queue", () => {
-  assert.deepEqual(reviewView(fixture("full/review.json")), {
+test("proposed: the proposed ADR is in the queue", () => {
+  assert.deepEqual(proposedView(fixture("full/find-proposed.json")), {
     proposed: [{ id: "ADR-4356697d1e82", title: "Sources stay in src" }],
-    dead: 0,
-    faults: 0,
-    signals: 4,
   });
+});
+
+test("proposed: ADRs and specs, in find's order", () => {
+  assert.deepEqual(proposedView(fixture("lapsed/find-proposed.json")).proposed.map((p) => p.id),
+    ["ADR-17a96565d5c0", "SPEC-cca0606b8467", "SPEC-e59ac4320e24"]);
+});
+
+test("proposed: the fixtures count what status.queue counts", () => {
+  for (const dir of ["empty", "full", "lapsed"]) {
+    assert.equal(proposedView(fixture(`${dir}/find-proposed.json`)).proposed.length, statusView(fixture(`${dir}/status.json`)).queue);
+  }
 });
 
 test("graph: empty corpus", () => {
@@ -175,7 +189,7 @@ test("context: binding constraints with their text", () => {
   });
 });
 
-const adapters = { statusView, openTasksView, reviewView, graphView, contextView };
+const adapters = { statusView, openTasksView, proposedView, graphView, contextView };
 
 for (const [name, adapt] of Object.entries(adapters)) {
   test(`${name}: another contract is a typed incompatibility`, () => {

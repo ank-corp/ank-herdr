@@ -172,7 +172,10 @@ Title and body:
   by anyone, reloads the card; a batch holding only `.ank/index.db*` is
   ignored. One round of reads at a time; changes landing meanwhile owe one
   more. Recent and a search are read again after each reload while open.
-- **Groups.** Needs you is `ank review`'s proposed list. In progress is the
+- **Groups.** Needs you is the proposed ADRs and specs, from `ank find
+  --status proposed --type adr --type spec`, run only when `ank status` counts
+  a queue; the panel never runs `ank review`, which costs several times any
+  other read (ADR-ff77). In progress is the
   claims of `ank status` (the reader's own and `elsewhere`), each with the
   newest log entry of its `ank show`, plus the lapsed claims, which only
   `ank context` reports ("in_progress expired:<holder>"). Ready and Blocked split
@@ -236,7 +239,8 @@ Title and body:
 - **Notifications.** The card keeps a set of repos: the one shown and every
   ank repo under an open terminal's folder on this machine, rebuilt when the
   terminal folders or the repo shown change. Each is read once silently
-  (`ank status`, `ank find --status open`, `ank review`, all `--json`), then
+  (`ank status`, `ank find --status open`, and the proposals' `ank find` when
+  status counts a queue, all `--json`), then
   read again on each change in its `.ank/` or `refs/ank`, and the difference
   is announced: a new proposal, a new claim, a claim gone (done, or handed
   back when the task is open again). Worktrees of one repo share `refs/ank`,
@@ -300,8 +304,9 @@ Title and body:
   root unless said:
   - `ank status --json`, also in the focused folder, the stored root, a
     picked folder and each open terminal's folder;
-  - `ank find --status open --json`, `ank review --json`, `ank context
-    --json`;
+  - `ank find --status open --json`, `ank context --json`, and `ank find
+    --status proposed --type adr --type spec --json` when status counts a
+    queue; never `ank review`;
   - `ank show <id> --json`: claimed tasks, the reader, the review dialog,
     Recent and the graph;
   - `ank find "" --json` (Recent, graph), `ank find <query> --json`

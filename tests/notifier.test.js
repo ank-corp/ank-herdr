@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot } from "../mods/ank/lib/notifier.js";
+import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals } from "../mods/ank/lib/notifier.js";
 import { ANCHOR_LIGHT, ANCHOR_DARK } from "../mods/ank/lib/anchor.js";
 import { CONTRACT } from "../mods/ank/lib/version.js";
 
@@ -94,17 +94,31 @@ test("notifier: a notification carries the repo, the anchor of the theme and the
   assert.equal(notice(a, { root: "C:/x/shop", ank: "ank", background: "#fafafa", at: 1 }).icon, ANCHOR_DARK);
 });
 
-test("notifier: the reads are status, open tasks and review, all --json", () => {
-  assert.deepEqual(NOTIFY_READS.map((r) => r.key), ["status", "open", "review"]);
+test("notifier: the reads are status and open tasks, all --json, never review (ADR-ff77)", () => {
+  assert.deepEqual(NOTIFY_READS.map((r) => r.key), ["status", "open"]);
   for (const r of NOTIFY_READS) assert.ok(r.args.includes("--json"));
+  for (const r of NOTIFY_READS) assert.notEqual(r.args[0], "review");
+});
+
+test("notifier: the proposals are owed only when status counts a queue", () => {
+  assert.equal(owesProposals(ok(fixture("empty/status.json"))), false);
+  assert.equal(owesProposals(ok(fixture("full/status.json"))), true);
+  assert.equal(owesProposals(null), false);
+  assert.equal(owesProposals(ok("not json")), false);
 });
 
 test("notifier: a snapshot from the reads' outputs; a missing or foreign read gives none", () => {
-  const out = (dir) => ({ status: ok(fixture(`${dir}/status.json`)), open: ok(fixture(`${dir}/find-open.json`)), review: ok(fixture(`${dir}/review.json`)) });
+  const out = (dir) => ({ status: ok(fixture(`${dir}/status.json`)), open: ok(fixture(`${dir}/find-open.json`)), review: ok(fixture(`${dir}/find-proposed.json`)) });
   const snap = readSnapshot(out("full"));
   assert.ok(snap && typeof snap === "object" && "queue" in snap && "working" in snap);
+  assert.deepEqual(Object.keys(snap.queue), ["ADR-4356697d1e82"]);
   assert.equal(readSnapshot({ ...out("full"), status: null }), null);
   assert.equal(readSnapshot({ ...out("full"), review: ok(JSON.stringify({ contract: 99 })) }), null);
+  // status counts a queue the proposals read did not answer: no snapshot, so no false news.
+  assert.equal(readSnapshot({ ...out("full"), review: null }), null);
+  // an empty queue needs no proposals read.
+  const empty = readSnapshot({ status: ok(fixture("empty/status.json")), open: ok(fixture("empty/find-open.json")) });
+  assert.deepEqual(empty.queue, {});
 });
 
 // The herdr side, read as text: notifier.js and main.js import herdr, so they
@@ -127,4 +141,13 @@ test("notifier: the panel starts it in init and syncs it from render", () => {
   assert.match(init, /new Notifier\(\{ cx, ank: this\.ank, shown: \(\) => this\.repo \}\)/);
   const render = code.slice(code.indexOf("render(_cx)"), code.indexOf("initPicker(cx) {"));
   assert.ok(render.indexOf("this.notifier.sync()") > render.indexOf("p?.dialog"), "only the panel syncs it");
+});
+
+test("panel and notifier run no ank review (ADR-ff77)", () => {
+  for (const file of ["main.js", "notifier.js"]) {
+    const code = source(file);
+    assert.doesNotMatch(code, /"review",\s*"--json"|\["review"|reviewView/, file);
+    assert.match(code, /queueOwed\(|owesProposals\(/, `${file} reads the queue only when status counts one`);
+    assert.match(code, /PROPOSED_READ\.args/, `${file} reads the queue with PROPOSED_READ`);
+  }
 });

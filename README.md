@@ -58,7 +58,7 @@ Works on Windows, macOS and Linux (tested on Windows 11).
 ## What it runs
 
 The mod only runs `ank` and `git` on your machine, reads nothing else, and makes
-no network calls. It reads with `ank status`, `find`, `review`, `context`, `show`
+no network calls. It reads with `ank status`, `find`, `context`, `show`
 and `graph`, and writes only when you click **Accept** or **Reject**
 (`ank accept`, `ank reject`). It never claims or closes a task. **ank check** and
 the agents you start run in their own visible tabs.

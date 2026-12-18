@@ -8,7 +8,8 @@ import { exec, notify, terminals, theme, watchFolder } from "herdr";
 import { GIT_ARGS, parentDir, touches, corpusChanges } from "./lib/repo.js";
 import { terminalCwds } from "./lib/pick.js";
 import { announcements } from "./lib/notify.js";
-import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot } from "./lib/notifier.js";
+import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals } from "./lib/notifier.js";
+import { PROPOSED_READ } from "./lib/sections.js";
 
 const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => null);
 
@@ -110,6 +111,11 @@ export class Notifier {
         if (!entry.alive) return;
         const results = {};
         NOTIFY_READS.forEach((r, i) => (results[r.key] = outs[i]));
+        // The queue only when status counts one: ank review never runs (ADR-ff77).
+        if (owesProposals(results.status)) {
+          results.review = await run(this.ank, PROPOSED_READ.args, root);
+          if (!entry.alive) return;
+        }
         const now = readSnapshot(results);
         if (!now) continue; // a failed or foreign read: keep the last snapshot
         const before = entry.snapshot;
