@@ -17,6 +17,7 @@ import { SHARED, healthPill, lastLog, rowTip, isSelected, goCommand, heldIds } f
 import { terminalCwds, repoCandidates, pickOutcome, STORE_KEY, storeValue, storedRoot, restoredRepo } from "./lib/pick.js";
 import { RECENT_FIND, recentEntities, recentFeed, feedDays } from "./lib/recent.js";
 import { searchArgs, searchResults } from "./lib/search.js";
+import { SNAPSHOT_KEY, storeSnapshot, restoreSnapshot } from "./lib/snapshot.js";
 import { Reader, openEntity } from "./reader.js";
 import { Review, Health } from "./dialogs.js";
 import { Graph } from "./graph.js";
@@ -64,6 +65,8 @@ export default class Ank extends View {
     this.status = null;
     this.views = {};
     this.latest = {}; // task id -> its last log entry
+    this.stale = false; // what is drawn is the last known state, not yet read again
+    this.restored = null; // the repo drawn from its last known state at start, until verified
     this.error = null;
     this.watches = [];
     this.loading = false;
@@ -181,18 +184,48 @@ export default class Ank extends View {
 
   // The repo stored by the last run, re-read through ank; focus that has found
   // a repo meanwhile wins (ADR-2df9).
+  // Its last known state is drawn at once, watched, then verified (ADR-ff77):
+  // a stored repo that is no longer one is dropped.
   restore() {
     const root = storedRoot(localStorage.getItem(STORE_KEY));
     if (!root) return;
+    const last = restoreSnapshot(localStorage.getItem(SNAPSHOT_KEY), root);
+    if (last && !this.repo) {
+      this.repo = last.repo;
+      this.restored = last.repo;
+      this.state = "repo";
+      this.folder = root;
+      this.apply(last);
+      this.watch(this.cx);
+    }
     this.cx.spawn(async (cx) => {
       const ank = await run(this.ank, ["status", "--json"], root);
       const git = ank && ank.code === 0 ? await run("git", GIT_ARGS, root) : null;
-      const repo = restoredRepo({ current: this.repo, root, ank, git });
-      if (repo && !this.repo) {
+      const drawn = this.restored !== null && this.repo === this.restored;
+      const repo = restoredRepo({ current: drawn ? null : this.repo, root, ank, git });
+      this.restored = null;
+      if (repo && (!this.repo || drawn)) {
         this.folder = root;
         await this.show(repo, cx);
+      } else if (!repo && drawn) {
+        this.repo = null;
+        this.status = null;
+        this.views = {};
+        this.latest = {};
+        this.stale = false;
+        this.state = "empty";
+        this.watch(cx);
+        cx.notify();
       }
     });
+  }
+
+  // Draws a last known state (restoreSnapshot), marked stale until read again.
+  apply(last) {
+    this.status = last.status;
+    this.views = last.views;
+    this.latest = last.latest;
+    this.stale = true;
   }
 
   // Shows `repo`, rewatches and stores it when it is another one, and reloads.
@@ -206,6 +239,10 @@ export default class Ank extends View {
       this.latest = {};
       this.feed = null;
       this.results = null;
+      this.stale = false;
+      this.restored = null;
+      const last = restoreSnapshot(localStorage.getItem(SNAPSHOT_KEY), repo.root);
+      if (last) this.apply(last);
       this.watch(cx);
       localStorage.setItem(STORE_KEY, storeValue(repo));
     }
@@ -354,6 +391,14 @@ export default class Ank extends View {
             if (last) latest[id] = last;
           });
           this.latest = latest;
+          this.stale = false;
+          // Kept for the next time this repo is shown (ADR-ff77).
+          const got = Object.fromEntries(READS.map((r, i) => [r.key, rest[i]?.stdout ?? null]));
+          try {
+            localStorage.setItem(SNAPSHOT_KEY, storeSnapshot(localStorage.getItem(SNAPSHOT_KEY), repo, {
+              status: out?.stdout ?? null, open: got.open, ready: got.ready, review: owed ? proposed?.stdout ?? null : null, latest,
+            }, Date.now()) ?? "");
+          } catch {}
           if (this.status && this.state === "incompatible") this.state = "repo";
         } catch (e) {
           if (!(e instanceof IncompatibleContract)) throw e;
@@ -444,6 +489,9 @@ export default class Ank extends View {
     return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().child("ank"))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.repo ? repoName(this.repo.root) : ""))
+      // The last known state is drawn until a read lands: a discreet spinner says so.
+      .when(this.stale, (el) => el.child(div().id("ank-stale").flex_none().tooltip("Refreshing")
+        .child(svg(ICON("spinner")).size(11).text_color(t.dim).spin(900))))
       .when(Boolean(pill), (el) => el.child(div().id("ank-health").flex_none().px(5).py(1).rounded(4).border_1().cursor_pointer()
         .border_color(pill.faults ? t.blocked + "66" : t.border).text_size(10).text_color(pill.faults ? t.blocked : t.muted)
         .hover((s) => s.bg(t.hover)).tooltip("Corpus health")

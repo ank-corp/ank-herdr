@@ -167,6 +167,13 @@ Title and body:
 - **Remembered.** The root shown, followed or picked, is stored in
   `localStorage` (`repo`: `{"root": ...}`) and shown again at the next start
   if ank still answers there, unless focus found a repo first.
+- **Drawn at once.** After each reload the card stores what it read, per
+  repo, in `localStorage` (`ank.panel.last`: the accepted `--json` stdout of
+  status, open tasks, context and the queue, and the claims' last logs; 8
+  repos at most). At start, and whenever it shows a repo again, it draws that
+  state before any ank read returns, with a small spinner after the repo name
+  ("Refreshing") until its first reload lands (ADR-ff77). A stored contract it
+  cannot read is ignored; a stored repo ank no longer answers in is dropped.
 - **Refreshes on change, never on a timer.** It watches the repo's `.ank/`
   and the common git dir's `refs/ank`. Any claim, log, done or ratification,
   by anyone, reloads the card; a batch holding only `.ank/index.db*` is
