@@ -36,6 +36,8 @@ export function acceptOutcome(id, result, program = "ank") {
   }
   const body = !result
     ? `${program} could not be started`
-    : text(result.stderr) || text(result.stdout) || `ank accept exited ${result.code}`;
+    : result.failed
+      ? result.reason
+      : text(result.stderr) || text(result.stdout) || `ank accept exited ${result.code}`;
   return { title: `ank refused to accept ${id}`, body, level: "error" };
 }

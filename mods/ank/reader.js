@@ -6,6 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, shared, setShared, openOverlay, run, panes, spaces, props, notify } from "herdr";
+import { execOptions, failure, ran } from "./lib/exec.js";
 import { statusView } from "./lib/adapters.js";
 import { acceptGate, acceptCommand, acceptOutcome } from "./lib/accept.js";
 import { keepShow, cachedShow } from "./lib/showcache.js";
@@ -59,11 +60,12 @@ export class Reader {
     const drawn = Boolean(this.data);
     // ank status only gates Accept, so it runs for a proposal only (ADR-ff77):
     // beside the show when the kept one says so, else once the show says so.
-    const status = () => exec(sel.ank, ["status", "--json"], { cwd: sel.root }).catch(() => null);
+    const ask = (args) => exec(sel.ank, args, execOptions(sel.root)).catch((e) => failure(sel.ank, args, e));
+    const status = () => exec(sel.ank, ["status", "--json"], execOptions(sel.root)).catch((e) => failure(sel.ank, ["status"], e));
     this.cx.spawn(async (cx) => {
       const early = drawn && isProposal(this.data);
       const [r, st0] = await Promise.all([
-        exec(sel.ank, ["show", sel.id, "--json"], { cwd: sel.root }).catch(() => null),
+        ask(["show", sel.id, "--json"]),
         early ? status() : null,
       ]);
       if (this.loaded !== sel) return;
@@ -73,13 +75,15 @@ export class Reader {
         this.rename(this.data.title ?? sel.id);
         keepShow(localStorage, sel.root, sel.id, r.stdout);
       } catch (e) {
-        if (!(drawn && !r)) this.data = { error: (r?.stderr || message(e, "ank show failed")).trim() };
+        // ank did not answer (a timeout): a kept show stays drawn, else why it failed.
+        if (!(drawn && !ran(r))) this.data = { error: r?.failed ? r.reason : (r?.stderr || message(e, "ank show failed")).trim() };
       }
       cx.notify();
       if (!this.data || this.data.error || !isProposal(this.data)) return void (this.gate = null);
       const st = st0 ?? (await status());
       if (this.loaded !== sel) return;
-      try { this.gate = acceptGate(statusView(st?.stdout ?? "")); } catch (e) { this.gate = { enabled: false, reason: message(e, "ank status unreadable") }; }
+      if (st?.failed) this.gate = { enabled: false, reason: st.reason };
+      else try { this.gate = acceptGate(statusView(st?.stdout ?? "")); } catch (e) { this.gate = { enabled: false, reason: message(e, "ank status unreadable") }; }
       cx.notify();
     });
   }
@@ -116,7 +120,7 @@ export class Reader {
     this.busy = true;
     cx.notify();
     this.cx.spawn(async (cx) => {
-      const r = await exec(cmd.program, cmd.args, { cwd: cmd.cwd }).catch(() => null);
+      const r = await exec(cmd.program, cmd.args, execOptions(cmd.cwd)).catch((e) => failure(cmd.program, cmd.args, e));
       notify(acceptOutcome(this.data.id, r, cmd.program));
       this.busy = false;
       this.load({ ...sel, at: Date.now() });

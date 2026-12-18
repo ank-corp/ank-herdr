@@ -352,6 +352,12 @@ Title and body:
 
 - **Windows: exec `ank.cmd`, not `ank`.** Herdr's `exec` does no PATHEXT
   lookup, and the extensionless `ank` npm installs is a sh shim.
+- **`exec` times out after 30 s by default** and then rejects. On a loaded
+  Windows workstation one ank read can pass that: every exec passes
+  `execOptions` (`lib/exec.js`, 120 s), and a rejection is kept with its
+  reason, never as null, or a timeout reads as "could not be started" and an
+  empty `find` as "no contract in the output". A failed read keeps the last
+  state drawn and says why above it.
 - **ank prints errors on stderr.** Outside an ank repo, `ank status --json`
   exits 1 with stdout empty and the JSON on stderr: read stderr when stdout is
   empty, or every folder outside a repo reads as "contract none".

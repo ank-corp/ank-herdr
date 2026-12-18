@@ -8,6 +8,7 @@
 import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, props, watchFolder, run as command, panes, spaces } from "herdr";
+import { execOptions, failure, ran } from "./lib/exec.js";
 import { openEntity } from "./reader.js";
 import { ago } from "./lib/reader.js";
 import { corpusChanges, repoName, parentDir, touches, GIT_ARGS } from "./lib/repo.js";
@@ -69,7 +70,7 @@ export class Graph {
   // terminal redraws the graph, with no timer (ADR-5468).
   watch(cx) {
     const { root, ank } = props();
-    const run = (program, args) => exec(program, args, { cwd: root }).catch(() => null);
+    const run = (program, args) => exec(program, args, execOptions(root)).catch((e) => failure(program, args, e));
     cx.spawn(async (cx) => {
       const status = await run(ank, ["status", "--json"]);
       const git = status && status.code === 0 ? await run("git", GIT_ARGS) : null;
@@ -128,7 +129,7 @@ export class Graph {
     }
     this.loading = true;
     const { root, ank } = props();
-    const run = (args) => exec(ank, args, { cwd: root }).catch(() => null);
+    const run = (args) => exec(ank, args, execOptions(root)).catch((e) => failure(ank, args, e));
     cx.spawn(async (cx) => {
       try {
         do {
@@ -136,7 +137,8 @@ export class Graph {
           try {
             const [found, graph] = await Promise.all([run(["find", "", "--json"]), run(["graph", "--json"])]);
             if (this.closed) return;
-            const wanted = graphEntities(found?.stdout ?? "");
+            if (!ran(found)) throw new Error(found.reason); // a timeout says so, not "no contract"
+            const wanted = graphEntities(found.stdout);
             const logs = logIds(found.stdout).join("|");
             let edges = new Map();
             try { edges = graphEdges(graph?.stdout ?? ""); } catch {}
@@ -568,6 +570,8 @@ export class Graph {
     if (!this.nodes) return page.child(div().p(18).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Reading the corpus…"));
     const shown = this.shown();
     page.child(this.filters(t)).child(this.scopes(t, shown));
+    // The last read failed (a timeout): the cards drawn are the last ones read.
+    if (this.error) page.child(div().flex_none().px(14).py(6).border_b(1).border_color(t.border).text_size(11.5).text_color(t.blocked).child(this.error));
     const rel = relations(shown);
     const lit = lightSet(shown, rel, { focus: this.selected ?? this.hovered, query: this.query, scope: this.scope });
     const z = this.cam().z;

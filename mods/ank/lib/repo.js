@@ -1,6 +1,7 @@
 // Which ank repo the panel shows (ADR-2df9) and which folders it watches
 // (ADR-5468). Pure: no herdr, gpui-kit or gpui-base import (ADR-5872).
 import { CONTRACT } from "./version.js";
+import { ran } from "./exec.js";
 
 // The program to exec: on Windows herdr's exec does no PATHEXT lookup and the
 // extensionless `ank` npm installs is a sh shim, so `ank.cmd` is the one that
@@ -25,7 +26,7 @@ export const GIT_ARGS = ["rev-parse", "--path-format=absolute", "--show-toplevel
 // the cwd, for one), so stderr is read when stdout holds nothing.
 export function resolveRepo({ cwd, last, ank, git }) {
   const keep = (extra) => ({ repo: last ?? null, state: last ? "kept" : "empty", ...extra });
-  if (!cwd || !ank) return keep();
+  if (!cwd || !ran(ank)) return keep(); // ank did not answer (a timeout): nothing learnt
 
   let value;
   try {

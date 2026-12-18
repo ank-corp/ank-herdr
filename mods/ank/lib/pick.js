@@ -44,6 +44,7 @@ export function repoCandidates(probes, current) {
 // What a pick gives: a candidate's root or the folder pickFolder() answered
 // (null when the person cancelled), with what ank and git printed there.
 export function pickOutcome({ folder, ank, git }) {
+  if (folder && ank?.failed) return { error: ank.reason };
   if (!folder) return { cancelled: true };
   const r = resolveRepo({ cwd: folder, last: null, ank, git });
   if (r.state === "repo") return { repo: r.repo };

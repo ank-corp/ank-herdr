@@ -33,7 +33,9 @@ export function rejectOutcome(id, result, program = "ank") {
   }
   const body = !result
     ? `${program} could not be started`
-    : text(result.stderr) || text(result.stdout) || `ank reject exited ${result.code}`;
+    : result.failed
+      ? result.reason
+      : text(result.stderr) || text(result.stdout) || `ank reject exited ${result.code}`;
   return { title: `ank refused to reject ${id}`, body, level: "error" };
 }
 

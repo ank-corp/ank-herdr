@@ -5,13 +5,14 @@
 // calls sync() from its render, which herdr runs again when terminals change.
 // The model is lib/notifier.js (ADR-5872); this file only calls herdr.
 import { exec, notify, terminals, theme, watchFolder } from "herdr";
+import { execOptions, failure } from "./lib/exec.js";
 import { GIT_ARGS, parentDir, touches, corpusChanges } from "./lib/repo.js";
 import { terminalCwds } from "./lib/pick.js";
 import { announcements } from "./lib/notify.js";
 import { watchSet, watchPlan, repoKey, repoGroup, fresh, notice, NOTIFY_READS, readSnapshot, owesProposals, fedByPanel } from "./lib/notifier.js";
 import { PROPOSED_READ } from "./lib/sections.js";
 
-const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => null);
+const run = (program, args, cwd) => exec(program, args, execOptions(cwd)).catch((e) => failure(program, args, e));
 
 export class Notifier {
   // `shown` answers the repo the panel shows, or null.

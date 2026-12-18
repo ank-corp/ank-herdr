@@ -5,6 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, shared, setShared, theme, focused, panes, spaces, terminals, exec, home, watchFolder, knownAgents, notify, pickFolder, run as command, openOverlay, closeOverlay, props } from "herdr";
 import { CONTRACT } from "./lib/version.js";
+import { execOptions, failure, ran } from "./lib/exec.js";
 import { IncompatibleContract, statusView, openTasksView, proposedView, contextView } from "./lib/adapters.js";
 import { resolveRepo, sameRepo, ankProgram, repoName, parentDir, touches, corpusChanges, GIT_ARGS, keepResolution, cachedResolution, folderKey } from "./lib/repo.js";
 import { flight, takeOff, land, once } from "./lib/flight.js";
@@ -47,7 +48,9 @@ function focusedCwd() {
   return pane?.cwd || f.cwd || null;
 }
 
-const run = (program, args, cwd) => exec(program, args, { cwd }).catch(() => null);
+// A rejected exec (a timeout, a program that cannot start) is kept with its
+// reason, never null: the views say what happened (lib/exec.js).
+const run = (program, args, cwd) => exec(program, args, execOptions(cwd)).catch((e) => failure(program, args, e));
 
 // Refreshes only on a change of focused folder and on watchFolder events on the
 // repo's .ank/ and refs/ank (ADR-5468): no cx.timer, no sleep, no poll.
@@ -88,6 +91,8 @@ export default class Ank extends View {
     this.feed = null; // the Recent feed, read only while Recent is open
     this.feedLoading = false;
     this.feedDirty = false;
+    this.feedError = null; // why the last Recent read failed
+    this.searchError = null; // why the last search failed
     this.searching = false; // the search input is shown under the header
     this.query = "";
     this.results = null;
@@ -222,6 +227,13 @@ export default class Ank extends View {
     this.cx.spawn(async (cx) => {
       const { ank, git } = await this.probeFolder(root);
       const drawn = this.restored !== null && this.repo === this.restored;
+      if (!ran(ank)) {
+        // ank did not answer (a timeout): nothing says the repo is gone. Keep it
+        // drawn and read it; a failed read says why above the rows.
+        this.restored = null;
+        if (drawn) await this.reload(cx);
+        return;
+      }
       const repo = restoredRepo({ current: drawn ? null : this.repo, root, ank, git });
       this.restored = null;
       if (repo && (!this.repo || drawn)) {
@@ -399,11 +411,16 @@ export default class Ank extends View {
         const early = rest.splice(READS.length);
         if (repo !== this.repo) continue;
         try {
-          this.status = out ? statusView(out.stdout) : null;
-          this.error = out ? null : `${this.ank} could not be started`;
+          // ank status did not answer (a timeout): the last state stays drawn, marked, with why.
+          this.error = ran(out) ? null : out.reason;
+          if (this.error) {
+            this.stale = Boolean(this.status);
+            continue;
+          }
+          this.status = statusView(out.stdout);
           const views = {};
           READS.forEach((r, i) => {
-            if (rest[i]) views[r.key] = ADAPT[r.key](rest[i].stdout);
+            views[r.key] = ran(rest[i]) ? ADAPT[r.key](rest[i].stdout) : this.views[r.key];
           });
           const held = heldIds(this.status);
           const owed = queueOwed(this.status);
@@ -416,7 +433,7 @@ export default class Ank extends View {
           const showOf = new Map([...known.map((id, i) => [id, early[i]]), ...late.map((id, i) => [id, lateShows[i]])]);
           const shows = held.map((id) => showOf.get(id));
           if (!owed) views.review = NO_PROPOSALS;
-          else if (proposed) views.review = proposedView(proposed.stdout);
+          else views.review = ran(proposed) ? proposedView(proposed.stdout) : this.views.review;
           this.views = views;
           const latest = {};
           held.forEach((id, i) => {
@@ -467,6 +484,8 @@ export default class Ank extends View {
           if (!repo || this.mode !== "recent") break;
           const found = await run(this.ank, RECENT_FIND.args, repo.root);
           if (repo !== this.repo) continue;
+          this.feedError = ran(found) ? null : found.reason;
+          if (this.feedError) continue;
           let entities;
           try {
             entities = recentEntities(found?.stdout ?? "");
@@ -503,6 +522,11 @@ export default class Ank extends View {
           if (!args || !repo) continue;
           const r = await run(this.ank, args, repo.root);
           if (repo !== this.repo || args[1] !== searchArgs(this.query)?.[1]) continue; // the query moved on: one more is owed
+          this.searchError = ran(r) ? null : r.reason;
+          if (this.searchError) {
+            cx.notify();
+            continue;
+          }
           try {
             this.results = searchResults(r?.stdout ?? "");
           } catch (e) {
@@ -610,8 +634,10 @@ export default class Ank extends View {
     }
     if (this.choosing || !this.repo) card.child(this.chooser(t));
     if (!this.repo) return card.child(this.message(t, "Focus a terminal inside an ank repository, or pick one above."));
-    if (this.error) return card.child(this.message(t, this.error));
+    if (this.error && !this.status) return card.child(this.message(t, this.error));
     if (!this.status) return card.child(this.message(t, "Reading…"));
+    // A read that failed (a timeout) over the last state drawn: say why, keep the rows.
+    if (this.error) card.child(div().flex_none().px(14).py(6).border_b(1).border_color(t.border).text_size(11.5).text_color(t.blocked).child(this.error));
     if (this.searching) card.child(h_flex().flex_none().p(8).border_b(1).border_color(t.border)
       .child(Input.new(this.search).h(30).px(10).rounded(8).border_1().border_color(t.accent).bg(t.background)
         .text_size(12.5).text_color(t.foreground)));
@@ -625,6 +651,7 @@ export default class Ank extends View {
 
   // The search's results: kind, title, state; a click opens the reader.
   resultRows(t) {
+    if (this.searchError) return [this.note(t, this.searchError)];
     if (!this.results) return [this.note(t, "Searching…")];
     if (!this.results.length) return [this.note(t, `Nothing matches “${this.query.trim()}”.`)];
     return [div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim)
@@ -640,6 +667,7 @@ export default class Ank extends View {
   // Recent: the feed by day; a filled dot for a log entry, a ring for
   // machinery; who, the entity's title, the message and its age.
   feedRows(t) {
+    if (this.feedError && !this.feed) return [this.note(t, this.feedError)];
     if (!this.feed) return [this.note(t, "Reading the history…")];
     if (!this.feed.length) return [this.note(t, "Nothing happened yet.")];
     const now = Date.now();

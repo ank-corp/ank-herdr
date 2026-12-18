@@ -8,6 +8,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { exec, notify, props, closeOverlay, run, window } from "herdr";
+import { execOptions, failure, ran } from "./lib/exec.js";
 import { acceptCommand, acceptOutcome } from "./lib/accept.js";
 import { readerView } from "./lib/reader.js";
 import { rejectCommand, rejectOutcome, rejectReason, reviewMeta, reviewLines, healthText, checkCommand } from "./lib/dialogs.js";
@@ -48,11 +49,11 @@ export class Review {
     if (this.mode === "reject") this.input.focus();
     const p = props();
     cx.spawn(async (cx) => {
-      const r = await exec(p.ank, ["show", p.id, "--json"], { cwd: p.root }).catch(() => null);
+      const r = await exec(p.ank, ["show", p.id, "--json"], execOptions(p.root)).catch((e) => failure(p.ank, ["show"], e));
       try {
         this.info = reviewLines(readerView(r?.stdout ?? ""));
       } catch (e) {
-        this.info = { rule: null, scope: null, body: null, error: (r?.stderr || String(e?.message ?? "ank show failed")).trim() };
+        this.info = { rule: null, scope: null, body: null, error: r?.failed ? r.reason : (r?.stderr || String(e?.message ?? "ank show failed")).trim() };
       }
       cx.notify();
     });
@@ -63,7 +64,7 @@ export class Review {
     const p = props();
     this.busy = true;
     cx.notify();
-    const result = await exec(cmd.program, cmd.args, { cwd: cmd.cwd }).catch(() => null);
+    const result = await exec(cmd.program, cmd.args, execOptions(cmd.cwd)).catch((e) => failure(cmd.program, cmd.args, e));
     notify(outcome(result));
     closeOverlay(p.overlay);
   }
